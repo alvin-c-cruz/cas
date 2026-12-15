@@ -1,0 +1,154 @@
+{#- VENDOR-PRINT: the Vendor Information Sheet, opened in a pop-up window from the vendor's page (owner, 2 Dec 2026:
+    "issue work order that Vendor page information should be printable. design a popup webpage that user can print.").
+    Work order app-docs/bug-reports/2026-12-02-vendor-page-printable.md.
+
+    One page, Letter portrait, the same letterhead and type as the other CAS print pages (purchase_requests/print.html).
+    The four groups of the vendor form, in the form's order and with its labels. A blank field prints a dash, so a
+    reader can tell "none" from "left out". The account number prints masked unless "Show full account number" is
+    ticked. Signature lines only when the company setting is on (views.SHEET_SIGNATURES_SETTING). -#}
+{%- macro val(x) -%}{%- if x is not none and (x|string)|trim -%}{{ x }}{%- else -%}—{%- endif -%}{%- endmacro -%}
+{%- set FMT = '%b %d, %Y %I:%M %p' -%}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Vendor Information Sheet {{ vendor.code }}</title>
+  <style>
+    /* US Letter portrait, half-inch margins, as the other CAS print pages. The page number sits in the bottom margin,
+       so Edge needs no headers and footers of its own ("Margins: Default" prints it cleanly). */
+    @page {
+      size: 8.5in 11in; margin: 0.5in;
+      @bottom-right { content: "Page " counter(page) " of " counter(pages);
+                      font: 9px Arial, Helvetica, sans-serif; color: #666; }
+    }
+
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000;
+           width: 7.5in; margin: 0.5in auto;
+           /* One printable page tall, so the footer (and the signature lines) sit at the foot of the sheet. */
+           display: flex; flex-direction: column; min-height: 10in; box-sizing: border-box; }
+
+    .letterhead { display: flex; align-items: center; gap: 14px;
+                  border-bottom: 2px solid #000; padding-bottom: 10px; }
+    .letterhead img { max-height: 56px; max-width: 180px; object-fit: contain; }
+    .company-name { font-size: 15px; font-weight: 700; letter-spacing: .3px; }
+    .company-sub { font-size: 10px; color: #333; margin-top: 2px; }
+
+    .doc-title { text-align: center; font-size: 14px; font-weight: 700;
+                 letter-spacing: 1.5px; text-transform: uppercase; margin: 14px 0 6px; }
+    .doc-sub { text-align: center; font-size: 12px; font-weight: 700; margin-bottom: 12px; }
+
+    h2.group { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px;
+               margin: 12px 0 4px; }
+    table.fields { width: 100%; border-collapse: collapse; }
+    table.fields th, table.fields td { border: 1px solid #000; padding: 4px 6px; font-size: 10.5px;
+                                       vertical-align: top; text-align: left; }
+    table.fields th { background: #f0f0f0; font-weight: 700; width: 150px; white-space: nowrap; }
+    table.fields td.multi { white-space: pre-line; }
+    .wt + .wt { margin-top: 2px; }
+
+    .sheet-end { margin-top: auto; padding-top: 24px; }
+    .sig-row { display: flex; justify-content: space-between; gap: 36px; margin-bottom: 18px; }
+    .sig { flex: 1; text-align: center; }
+    .sig .name { min-height: 16px; border-bottom: 1px solid #000; }
+    .sig .role { font-size: 9.5px; color: #333; margin-top: 4px; text-transform: uppercase; letter-spacing: .4px; }
+    footer.sheet-meta { font-size: 9px; color: #666; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+    .no-print { margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .no-print form { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+
+    @media print {
+      .no-print { display: none !important; }
+      body { width: auto; margin: 0; font-size: 10.5px; }
+      table.fields tr, .sig-row { page-break-inside: avoid; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button type="button" onclick="window.print()">Print</button>
+    <button type="button" onclick="window.close()">Close</button>
+    <form method="get" action="{{ url_for('vendors.print_sheet', id=vendor.id) }}">
+      <label><input type="checkbox" name="full_account" value="1"{% if full_account %} checked{% endif %}
+                    onchange="this.form.submit()"> Show full account number</label>
+    </form>
+    {% if can_switch_signatures %}
+    <form method="post" action="{{ url_for('vendors.set_sheet_signatures') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="vendor_id" value="{{ vendor.id }}">
+      <input type="hidden" name="on" value="{{ '0' if signatures else '1' }}">
+      {% if full_account %}<input type="hidden" name="full_account" value="1">{% endif %}
+      <button type="submit" title="For every vendor's sheet">Signature lines: {{ 'on' if signatures else 'off' }}
+        &middot; turn {{ 'off' if signatures else 'on' }}</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="letterhead">
+    {% if company_logo %}
+    <img src="{{ url_for('company_settings.logo') }}" alt="{{ company.name }} logo">
+    {% endif %}
+    <div>
+      {% if company.name %}<div class="company-name">{{ company.name }}</div>{% endif %}
+      {% if company.address or company.tin %}
+      <div class="company-sub">
+        {{ company.address }}{% if company.address and company.tin %} &middot; {% endif %}{% if company.tin %}TIN: {{ company.tin }}{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="doc-title">Vendor Information Sheet</div>
+  <div class="doc-sub">{{ vendor.code }} &middot; {{ vendor.name }}</div>
+
+  <h2 class="group">Vendor Details</h2>
+  <table class="fields">
+    <tr><th>Vendor Code</th><td>{{ val(vendor.code) }}</td></tr>
+    <tr><th>Registered Name</th><td>{{ val(vendor.name) }}</td></tr>
+    <tr><th>Status</th><td>{{ 'Active' if vendor.is_active else 'Inactive' }}</td></tr>
+  </table>
+
+  <h2 class="group">Tax Information</h2>
+  <table class="fields">
+    <tr><th>Address</th><td class="multi">{{ val(vendor.address) }}</td></tr>
+    <tr><th>Postal Code</th><td>{{ val(vendor.postal_code) }}</td></tr>
+    <tr><th>TIN</th><td>{{ val(vendor.tin) }}</td></tr>
+    <tr><th>Registration Type</th><td>{{ val(registration) }}</td></tr>
+    <tr><th>Withholding Tax</th><td>{% for line in withholding %}<div class="wt">{{ line }}</div>{% else %}—{% endfor %}</td></tr>
+  </table>
+
+  <h2 class="group">Contact Information</h2>
+  <table class="fields">
+    <tr><th>Contact Person</th><td>{{ val(vendor.contact_person) }}</td></tr>
+    <tr><th>Phone</th><td>{{ val(vendor.phone) }}</td></tr>
+    <tr><th>Email</th><td>{{ val(vendor.email) }}</td></tr>
+  </table>
+
+  <h2 class="group">Payment Information</h2>
+  <table class="fields">
+    <tr><th>Payment Terms</th><td>{{ val(vendor.payment_terms | terms_label) }}</td></tr>
+    <tr><th>Check Payee Name</th><td>{{ val(vendor.check_payee_name) }}</td></tr>
+    <tr><th>Bank</th><td>{{ val(vendor.bank_name) }}</td></tr>
+    <tr><th>Account Name</th><td>{{ val(vendor.bank_account_name) }}</td></tr>
+    <tr><th>Account Number</th><td>{{ val(account_number) }}</td></tr>
+    {# Blank here means the slip follows the bank name, as on the vendor's page; that is a setting, not a gap. #}
+    <tr><th>Deposit Slip Form</th><td>{{ vendor.deposit_slip_label or 'Follows bank name' }}</td></tr>
+  </table>
+
+  <div class="sheet-end">
+    {% if signatures %}
+    <div class="sig-row">
+      {% for role in signatures %}
+      <div class="sig"><div class="name"></div><div class="role">{{ role }}</div></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <footer class="sheet-meta">
+      {% if created %}<span>Created {{ created[0].strftime(FMT) }}{% if created[1] %} by {{ created[1] }}{% endif %}</span>{% endif %}
+      {% if changed %}<span>Last changed {{ changed[0].strftime(FMT) }}{% if changed[1] %} by {{ changed[1] }}{% endif %}</span>{% endif %}
+      <span>Printed by {{ current_user.full_name }} on {{ printed_at.strftime(FMT) }}</span>
+    </footer>
+  </div>
+{% include '_print_report_button.html' %}
+</body>
+</html>

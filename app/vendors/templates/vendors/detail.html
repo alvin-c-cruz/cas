@@ -13,10 +13,26 @@
             {{ 'Active' if vendor.is_active else 'Inactive' }}
         </span>
     </div>
-    {% if (current_user.has_full_access or current_user.role == 'accountant') %}
-    <a href="{{ url_for('vendors.edit', id=vendor.id) }}" class="btn btn-primary btn-sm">Edit Vendor</a>
-    {% endif %}
+    <div style="display:flex; align-items:center; gap:8px;">
+        {# VENDOR-PRINT (owner, 2 Dec 2026): for anyone who may open this page. A small pop-up window, not a tab and
+           not a modal; when the browser blocks pop-ups the link still opens the sheet (target names the window). #}
+        <a href="{{ url_for('vendors.print_sheet', id=vendor.id) }}" class="btn btn-secondary btn-sm"
+           target="vendorSheet" data-vendor-sheet title="Print the Vendor Information Sheet">Print</a>
+        {% if (current_user.has_full_access or current_user.role == 'accountant') %}
+        <a href="{{ url_for('vendors.edit', id=vendor.id) }}" class="btn btn-primary btn-sm">Edit Vendor</a>
+        {% endif %}
+    </div>
 </div>
+<script>
+(function () {
+    var link = document.querySelector('[data-vendor-sheet]');
+    if (!link) return;
+    link.addEventListener('click', function (e) {
+        var w = window.open(link.href, 'vendorSheet', 'popup=yes,width=920,height=1000,scrollbars=yes,resizable=yes');
+        if (w) { e.preventDefault(); w.focus(); }
+    });
+})();
+</script>
 
 <!-- Tab bar -->
 <div class="vendor-tab-bar">

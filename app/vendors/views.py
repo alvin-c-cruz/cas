@@ -1,7 +1,7 @@
 """
 Vendor management views (Admin and Accountant only)
 """
-from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
+from flask import Blueprint, abort, render_template, redirect, url_for, flash, request, jsonify
 from flask_login import login_required, current_user
 from functools import wraps
 from sqlalchemy import func
@@ -13,6 +13,7 @@ from app.vat_categories.models import VATCategory
 from app.withholding_tax.models import WithholdingTax
 from app.vendors.forms import VendorForm
 from app.vendors.utils import generate_next_vendor_code, populate_vat_category_choices
+from app.audit.models import AuditLog
 from app.audit.utils import log_create, log_update, log_delete, model_to_dict
 from app.utils.export import export_to_excel, export_to_csv
 from app.accounts_payable.models import AccountsPayable, AccountsPayableItem
@@ -163,6 +164,94 @@ def detail(id):
             aging=aging,
             wht_ytd=wht_ytd,
         )
+
+
+# --- VENDOR-PRINT: the Vendor Information Sheet ------------------------------------------------------------------------
+# Owner, typed in the root Wed 2 Dec 2026: "issue work order that Vendor page information should be printable. design a
+# popup webpage that user can print." Work order app-docs/bug-reports/2026-12-02-vendor-page-printable.md.
+# The sheet sits behind the vendor page's own gates: login here, and the Vendors module through the global module guard
+# (every 'vendors.' endpoint). The vendor master is shared by every branch, so the sheet shows no branch. Printing
+# writes no audit row: the constitution asks none for a master-data print, and only the cheque and the deposit slip,
+# which are bank instruments, are audited when printed.
+
+#: Company setting: '1' prints Prepared / Checked / Approved by lines on the sheet (for vendor accreditation). Off by
+#: default; saved with updated_by and no audit row, as the print pages' signatory settings are.
+SHEET_SIGNATURES_SETTING = 'vendor_sheet_signatures'
+SHEET_SIGNATURE_ROLES = ('Prepared by', 'Checked by', 'Approved by')
+
+
+def _mask_account_number(number):
+    """'002610098582' -> '••••••••8582': only the last four show. A number of four characters or fewer is hidden whole,
+    since its last four would be all of it."""
+    number = (number or '').strip()
+    if len(number) <= 4:
+        return '•' * len(number)
+    return '•' * (len(number) - 4) + number[-4:]
+
+
+def _vendor_stamp(vendor, action):
+    """(when, who) of the vendor's first 'create' or latest 'update' audit row; who is '' when the row has no user."""
+    order = AuditLog.timestamp.asc() if action == 'create' else AuditLog.timestamp.desc()
+    row = (AuditLog.query.filter_by(module='vendor', action=action, record_id=vendor.id)
+           .order_by(order, AuditLog.id.desc()).first())
+    if row is None:
+        return None
+    return row.timestamp, (row.user.full_name if row.user else '')
+
+
+def _sheet_footer(vendor):
+    """Created and last changed, from the audit log; without audit rows (a vendor made before the log, or by an
+    import), the vendor row's own timestamps, with no user. 'Last changed' is left out for a vendor never changed."""
+    created = _vendor_stamp(vendor, 'create') or ((vendor.created_at, '') if vendor.created_at else None)
+    changed = _vendor_stamp(vendor, 'update')
+    if changed is None and vendor.updated_at and vendor.created_at \
+            and (vendor.updated_at - vendor.created_at).total_seconds() > 1:
+        changed = (vendor.updated_at, '')
+    return created, changed
+
+
+@vendors_bp.route('/vendors/<int:id>/print')
+@login_required
+def print_sheet(id):
+    from app.settings import AppSettings
+
+    vendor = db.get_or_404(Vendor, id)
+    full_account = request.args.get('full_account') == '1'
+    registration = ''
+    if vendor.default_vat_category:
+        cat = VATCategory.query.filter_by(code=vendor.default_vat_category).first()
+        registration = f'{cat.code} — {cat.name}' if cat else vendor.default_vat_category
+    withholding = [f'{wt.code} — {wt.name} ({wt.rate}%)'
+                   for wt in sorted(vendor.withholding_taxes, key=lambda wt: wt.code)]
+    account_number = vendor.bank_account_number or ''
+    if account_number.strip() and not full_account:
+        account_number = _mask_account_number(account_number)
+    created, changed = _sheet_footer(vendor)
+    # The letterhead, as the other print pages build it (e.g. purchase_requests.print_pr).
+    company = {'name': AppSettings.get_setting('company_name', ''),
+               'address': AppSettings.get_setting('company_address', ''),
+               'tin': AppSettings.get_setting('company_tin', '')}
+    return render_template(
+        'vendors/print_sheet.html',
+        vendor=vendor, company=company, registration=registration, withholding=withholding, account_number=account_number,
+        full_account=full_account, created=created, changed=changed, printed_at=ph_now(),
+        signatures=SHEET_SIGNATURE_ROLES if AppSettings.get_setting(SHEET_SIGNATURES_SETTING) == '1' else (),
+        can_switch_signatures=current_user.has_full_access,
+    )
+
+
+@vendors_bp.route('/vendors/sheet-signatures', methods=['POST'])
+@login_required
+def set_sheet_signatures():
+    """Switch the sheet's signature lines on or off for the company; a full-access user only."""
+    from app.settings import AppSettings
+    if not current_user.has_full_access:
+        abort(403)
+    vendor = db.get_or_404(Vendor, request.form.get('vendor_id', type=int) or 0)
+    on = request.form.get('on') == '1'
+    AppSettings.set_setting(SHEET_SIGNATURES_SETTING, '1' if on else '0', updated_by=current_user.username)
+    args = {'full_account': '1'} if request.form.get('full_account') == '1' else {}
+    return redirect(url_for('vendors.print_sheet', id=vendor.id, **args))
 
 
 @vendors_bp.route('/vendors/create', methods=['GET', 'POST'])
