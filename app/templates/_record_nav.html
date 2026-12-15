@@ -3,18 +3,20 @@
     Included at the top of each record page as
         {% with nav_module='<blueprint>', nav_record=<record> %}{% include '_record_nav.html' %}{% endwith %}
     record_nav (app/common/record_nav.py, a template global) finds the neighbours. A record that is not on its module's
-    list gets nothing. A real <button disabled> at each end, so the app's own disabled style greys it. -#}
+    list gets nothing. A real <button disabled> at each end, so the app's own disabled style greys it -- except where the
+    module hides its ends (the CDV, PREV-CV #11: "hide button if there is none"): there the end shows no button, and a
+    record with no neighbour at all shows no bar. -#}
 {%- set _nav = record_nav(nav_module, nav_record) -%}
-{%- if _nav %}
+{%- if _nav and (_nav.prev_url or _nav.next_url or not _nav.hide_ends) %}
 <div class="record-nav" style="display:flex; justify-content:flex-end; gap:6px; margin:0 0 10px;">
   {% if _nav.prev_url -%}
-  <a class="btn btn-secondary btn-sm" data-record-nav="prev" href="{{ _nav.prev_url }}" title="The record above this one on the list">&larr; Previous</a>
-  {%- else -%}
+  <a class="btn btn-secondary btn-sm" data-record-nav="prev" href="{{ _nav.prev_url }}" title="{{ _nav.prev_title }}">&larr; Previous</a>
+  {%- elif not _nav.hide_ends -%}
   <button type="button" class="btn btn-secondary btn-sm" data-record-nav="prev" disabled title="This is the first record on the list">&larr; Previous</button>
   {%- endif %}
   {% if _nav.next_url -%}
-  <a class="btn btn-secondary btn-sm" data-record-nav="next" href="{{ _nav.next_url }}" title="The record below this one on the list">Next &rarr;</a>
-  {%- else -%}
+  <a class="btn btn-secondary btn-sm" data-record-nav="next" href="{{ _nav.next_url }}" title="{{ _nav.next_title }}">Next &rarr;</a>
+  {%- elif not _nav.hide_ends -%}
   <button type="button" class="btn btn-secondary btn-sm" data-record-nav="next" disabled title="This is the last record on the list">Next &rarr;</button>
   {%- endif %}
 </div>

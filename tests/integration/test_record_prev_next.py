@@ -5,7 +5,12 @@ on the list are ignored. The button greys out at either end."
 
 So the order under test is the LIST PAGE's own order: each walk below reads the record links off the rendered list and
 steps Next from the top, and a written-out expected order sits beside it. Work order:
-app-docs/bug-reports/2026-11-22-previous-next-on-document-pages.md."""
+app-docs/bug-reports/2026-11-22-previous-next-on-document-pages.md.
+
+Except the Cash Disbursement Voucher (PREV-CV, in-app report #11, 26 Nov 2026: "Previous should be less one CV nmber
+Next should be the following number hide button if there is none"; "PLAN-5 A", 8 Dec 2026): its buttons go by CV
+number, as a number, lowest first, and are not shown at either end. Work order:
+app-docs/bug-reports/2026-12-08-cdv-previous-next-by-cv-number.md."""
 import inspect
 import io
 import re
@@ -86,7 +91,22 @@ def _walk(client, prefix, first_id, limit=20):
     raise AssertionError('Next never ended: %s' % seen)
 
 
-# --- cash disbursements: date desc, then id desc; every status; one branch ----------------------------------------
+# --- cash disbursements: by CV number, as a number, lowest first; every status; one branch; hidden at the ends -------
+
+def _walk_hidden_ends(client, prefix, first_id, limit=20):
+    """_walk for a page whose buttons are NOT SHOWN at either end (PREV-CV): no Previous on the first, no Next on the
+    last, and Previous mirrors Next on the way."""
+    seen, current, came_from = [first_id], first_id, None
+    for _ in range(limit):
+        prev, nxt = _nav(client, f'{prefix}/{current}')
+        assert prev == came_from, (current, prev, came_from)
+        if nxt is None:
+            return seen
+        assert nxt.startswith(prefix + '/'), (current, nxt)
+        came_from, current = f'{prefix}/{current}', int(nxt.rsplit('/', 1)[1])
+        seen.append(current)
+    raise AssertionError('Next never ended: %s' % seen)
+
 
 def _cdv(branch, number, day, status='draft'):
     from app.accounts.models import Account
@@ -105,41 +125,71 @@ def _cdv(branch, number, day, status='draft'):
     return cdv
 
 
-def test_cdv_previous_next_follow_the_list_and_grey_out_at_the_ends(admin_in_main, two_branches):
+def test_cdv_previous_next_go_by_cv_number_and_hide_at_the_ends(admin_in_main, two_branches):
+    """#11 on CDV 306: Previous is CV 305, Next the following number. Dates are deliberately out of number order, and
+    the numbers have different lengths, so neither the list's date order nor a text sort can pass."""
     main, extra = two_branches
-    a = _cdv(main, 'NAV-A', date(2026, 6, 10))
-    b = _cdv(main, 'NAV-B', date(2026, 6, 20), status='cancelled')      # every status
-    c = _cdv(main, 'NAV-C', date(2026, 6, 20))                          # same day as B: the later entry comes first
-    d = _cdv(main, 'NAV-D', date(2026, 6, 5))
-    other = _cdv(extra, 'NAV-X', date(2026, 6, 15))                      # another branch: never a neighbour
-    expected = [c.id, b.id, a.id, d.id]
+    v306 = _cdv(main, '306', date(2026, 6, 10), status='cancelled')    # every status
+    v1000 = _cdv(main, '1000', date(2026, 6, 20))
+    v305 = _cdv(main, '305', date(2026, 6, 1))
+    v99 = _cdv(main, '99', date(2026, 6, 15))
+    other = _cdv(extra, '304', date(2026, 6, 5))                       # another branch: never a neighbour
+    by_number = [v99.id, v305.id, v306.id, v1000.id]                   # as text it would be 1000, 305, 306, 99
 
-    assert _list_order(admin_in_main, f'/cash-disbursements?{WIDE}', '/cash-disbursements') == expected
-    assert _walk(admin_in_main, '/cash-disbursements', c.id) == expected
-    assert _nav(admin_in_main, f'/cash-disbursements/{c.id}') == ('greyed', f'/cash-disbursements/{b.id}')
-    assert _nav(admin_in_main, f'/cash-disbursements/{d.id}') == (f'/cash-disbursements/{a.id}', 'greyed')
-    assert other.id not in expected
+    assert _walk_hidden_ends(admin_in_main, '/cash-disbursements', v99.id) == by_number
+    assert _nav(admin_in_main, f'/cash-disbursements/{v306.id}') == (f'/cash-disbursements/{v305.id}',
+                                                                     f'/cash-disbursements/{v1000.id}')
+    assert _nav(admin_in_main, f'/cash-disbursements/{v99.id}') == (None, f'/cash-disbursements/{v305.id}')
+    assert _nav(admin_in_main, f'/cash-disbursements/{v1000.id}') == (f'/cash-disbursements/{v306.id}', None)
+    # the list page keeps its own order (date, newest first); only the record page's buttons go by number
+    assert _list_order(admin_in_main, f'/cash-disbursements?{WIDE}', '/cash-disbursements') == [
+        v1000.id, v99.id, v306.id, v305.id]
+    assert other.id not in by_number
+
+
+def test_extra_cv_numbers_with_an_e_go_by_their_number_and_skip_a_gap(admin_in_main, two_branches):
+    """EXTRA's series ends in E (Philgen CDV 1301E, 1329E, 1385E). A number never used (1302E-1328E) is a gap: the
+    buttons go to the nearest voucher on either side."""
+    _, extra = two_branches
+    e1385 = _cdv(extra, '1385E', date(2026, 11, 2))
+    e1301 = _cdv(extra, '1301E', date(2026, 11, 20))
+    e1329 = _cdv(extra, '1329E', date(2026, 11, 9), status='voided')
+    assert _nav(admin_in_main, f'/cash-disbursements/{e1329.id}') == (f'/cash-disbursements/{e1301.id}',
+                                                                      f'/cash-disbursements/{e1385.id}')
+    assert _walk_hidden_ends(admin_in_main, '/cash-disbursements', e1301.id) == [e1301.id, e1329.id, e1385.id]
+
+
+def test_a_hidden_end_leaves_no_button_and_a_lone_voucher_no_bar(admin_in_main, two_branches):
+    main, _ = two_branches
+    lone = _cdv(main, '500', date(2026, 6, 1))
+    html = admin_in_main.get(f'/cash-disbursements/{lone.id}').data.decode('utf-8')
+    assert 'data-record-nav' not in html
+    assert 'class="record-nav"' not in html
+    second = _cdv(main, '501', date(2026, 6, 2))
+    html = admin_in_main.get(f'/cash-disbursements/{lone.id}').data.decode('utf-8')
+    assert html.count('data-record-nav=') == 1                         # Next only; no greyed Previous
+    assert f'href="/cash-disbursements/{second.id}"' in html
 
 
 def test_cdv_filters_and_search_on_the_list_do_not_narrow_previous_next(admin_in_main, two_branches):
     """The list's own default hides other months and can be filtered by status or searched; the buttons on a record page
     still step through every voucher of the branch."""
     main, _ = two_branches
-    old = _cdv(main, 'NAV-OLD', date(2019, 1, 15), status='cancelled')
-    new = _cdv(main, 'NAV-NEW', date(2026, 6, 20))
+    old = _cdv(main, '0700', date(2019, 1, 15), status='cancelled')
+    new = _cdv(main, '0701', date(2026, 6, 20))
     # opened the way the list links it, and also with list-style arguments on the address
     for page in (f'/cash-disbursements/{new.id}', f'/cash-disbursements/{new.id}?status=posted&q=zzz'):
-        assert _nav(admin_in_main, page) == ('greyed', f'/cash-disbursements/{old.id}')
+        assert _nav(admin_in_main, page) == (f'/cash-disbursements/{old.id}', None)
 
 
 def test_another_branchs_records_have_their_own_chain(admin_in_main, two_branches):
     main, extra = two_branches
-    _cdv(main, 'NAV-M1', date(2026, 6, 1))
-    x1 = _cdv(extra, 'NAV-X1', date(2026, 6, 2))
-    x2 = _cdv(extra, 'NAV-X2', date(2026, 6, 3))
-    # opening an EXTRA voucher follows the voucher's branch; its neighbours are EXTRA's only
-    assert _nav(admin_in_main, f'/cash-disbursements/{x2.id}') == ('greyed', f'/cash-disbursements/{x1.id}')
-    assert _nav(admin_in_main, f'/cash-disbursements/{x1.id}') == (f'/cash-disbursements/{x2.id}', 'greyed')
+    _cdv(main, '0002', date(2026, 6, 1))
+    x1 = _cdv(extra, '0001E', date(2026, 6, 2))
+    x3 = _cdv(extra, '0003E', date(2026, 6, 3))
+    # opening an EXTRA voucher follows the voucher's branch; its neighbours are EXTRA's only (main's 0002 is not)
+    assert _nav(admin_in_main, f'/cash-disbursements/{x3.id}') == (f'/cash-disbursements/{x1.id}', None)
+    assert _nav(admin_in_main, f'/cash-disbursements/{x1.id}') == (None, f'/cash-disbursements/{x3.id}')
 
 
 # --- purchase requisitions (the page the report was made on): date desc, then id desc -----------------------------
@@ -274,8 +324,10 @@ def test_vendor_memo_previous_next_stay_within_the_memos_own_list(admin_in_main,
 WIRING = {
     'accounts_payable': ('accounts_payable/detail.html', 'ap',
                          'CAST(accounts_payable.ap_number AS INTEGER) DESC, accounts_payable.id DESC'),
+    # PREV-CV (#11): by CV number, not the list's order.
     'cash_disbursements': ('cash_disbursements/detail.html', 'cdv',
-                           'cash_disbursement_vouchers.cdv_date DESC, cash_disbursement_vouchers.id DESC'),
+                           'CAST(cash_disbursement_vouchers.cdv_number AS INTEGER) ASC, '
+                           'cash_disbursement_vouchers.cdv_number ASC, cash_disbursement_vouchers.id ASC'),
     'cash_receipts': ('cash_receipts/detail.html', 'crv',
                       'cash_receipt_vouchers.crv_date DESC, cash_receipt_vouchers.id DESC'),
     'delivery_receipts': ('delivery_receipts/detail.html', 'dr',
@@ -317,7 +369,9 @@ def test_every_module_is_wired_to_its_own_lists_order(app):
 
 
 def test_each_list_view_still_sorts_the_way_previous_next_assumes(app):
-    """If a list's default order is ever changed, this points at app/common/record_nav.py: the buttons must follow."""
+    """If a list's default order is ever changed, this points at app/common/record_nav.py: the buttons must follow.
+    The CDV list is still pinned here although its buttons now go by CV number (PREV-CV): the list itself did not
+    change, and test_cdv_previous_next_go_by_cv_number_and_hide_at_the_ends reads it."""
     from app.journals.views import voucher
     from app.purchase_memos.views import _list_impl as purchase_memo_list
     from app.sales_memos.views import _list_impl as sales_memo_list

@@ -13,6 +13,12 @@ and off the list views' source, so a list whose default order changes fails ther
 
 A record that is not on its module's list gets no buttons at all (record_nav returns None): a journal entry posted by
 another document is not a journal voucher.
+
+The Cash Disbursement Voucher is the one exception (PREV-CV, Philgen in-app report #11, 26 Nov 2026: "Previous should
+be less one CV nmber Next should be the following number hide button if there is none"; owner "PLAN-5 A", 8 Dec 2026):
+its buttons go by CV number, as a number, lowest first (Previous = the next lower number, Next = the next higher; EXTRA's
+"1385E" counts as 1385), and at either end the button is not shown instead of greyed out. Its list page keeps its own
+order. Work order: app-docs/bug-reports/2026-12-08-cdv-previous-next-by-cv-number.md.
 """
 from importlib import import_module
 
@@ -24,10 +30,15 @@ from app import db
 
 
 class _Spec:
-    """One module: its model, its list's default order, the record page's endpoint, and what else scopes its list."""
+    """One module: its model, its list's default order, the record page's endpoint, and what else scopes its list.
+    hide_ends: at either end the button is not shown at all, instead of greyed out (PREV-CV). titles: the buttons'
+    hover text, (previous, next)."""
 
-    def __init__(self, model, order, endpoint, scope=None):
+    LIST_TITLES = ('The record above this one on the list', 'The record below this one on the list')
+
+    def __init__(self, model, order, endpoint, scope=None, hide_ends=False, titles=LIST_TITLES):
         self._model, self._order, self._endpoint, self._scope = model, order, endpoint, scope
+        self.hide_ends, self.titles = hide_ends, titles
 
     def model(self):
         module, _, name = self._model.partition(':')
@@ -66,8 +77,12 @@ SPECS = {
     'accounts_payable': _Spec('app.accounts_payable.models:AccountsPayable',
                               lambda m: (db.cast(m.ap_number, db.Integer).desc(), m.id.desc()),
                               'accounts_payable.view'),
-    'cash_disbursements': _Spec('app.cash_disbursements.models:CashDisbursementVoucher', _by_date('cdv_date'),
-                                'cash_disbursements.view'),
+    # By CV number as a number, LOWEST first, then the text and the id for a tie; hidden at the ends (PREV-CV, #11).
+    'cash_disbursements': _Spec('app.cash_disbursements.models:CashDisbursementVoucher',
+                                lambda m: (db.cast(m.cdv_number, db.Integer).asc(), m.cdv_number.asc(), m.id.asc()),
+                                'cash_disbursements.view', hide_ends=True,
+                                titles=('The voucher with the next lower CV number',
+                                        'The voucher with the next higher CV number')),
     'cash_receipts': _Spec('app.cash_receipts.models:CashReceiptVoucher', _by_date('crv_date'), 'cash_receipts.view'),
     'delivery_receipts': _Spec('app.delivery_receipts.models:DeliveryReceipt', _by_date('delivery_date'),
                                'delivery_receipts.view'),
@@ -102,8 +117,9 @@ def order_sql(module):
 
 
 def record_nav(module, record):
-    """{'prev_url': ..., 'next_url': ...} for a record page, either being None at that end of the list; or None when
-    the record is not on its module's list, so the page shows no buttons."""
+    """{'prev_url': ..., 'next_url': ..., 'hide_ends': ..., 'prev_title': ..., 'next_title': ...} for a record page, a
+    url being None at that end of the list; or None when the record is not on its module's list, so the page shows no
+    buttons."""
     spec = SPECS.get(module)
     # Anything but a saved record of a known module gets no buttons: a template must never fail over these.
     # (An undefined template variable raises on any attribute, so it is turned away by type first.)
@@ -118,4 +134,5 @@ def record_nav(module, record):
     at = ids.index(record.id)
     endpoint = spec.endpoint(record)
     return {'prev_url': url_for(endpoint, id=ids[at - 1]) if at > 0 else None,
-            'next_url': url_for(endpoint, id=ids[at + 1]) if at + 1 < len(ids) else None}
+            'next_url': url_for(endpoint, id=ids[at + 1]) if at + 1 < len(ids) else None,
+            'hide_ends': spec.hide_ends, 'prev_title': spec.titles[0], 'next_title': spec.titles[1]}
