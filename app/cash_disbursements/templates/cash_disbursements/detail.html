@@ -46,16 +46,12 @@
 <div id="cancelModal" style="display:none;position:fixed;inset:0;background:var(--backdrop);z-index:1000;align-items:center;justify-content:center;">
   <div style="background:var(--card);border-radius:8px;padding:32px;max-width:480px;width:90%;">
     <h3 style="margin:0 0 12px 0;">Cancel this CDV?</h3>
-    <p style="color:var(--text-2);margin-bottom:20px;">Cancelling <strong>{{ cdv.cdv_number }}</strong> will create a reversal JE and restore all AP bill balances. This cannot be undone.</p>
+    <p style="color:var(--text-2);margin-bottom:20px;">Cancelling <strong>{{ cdv.cdv_number }}</strong> takes its entry out of the books in {{ cdv.cdv_date.strftime('%B %Y') if cdv.cdv_date else 'its month' }} (no reversal entry) and restores all AP bill balances. It stays listed in the journal as CANCELLED. This cannot be undone.</p>
     <form method="POST" action="{{ url_for('cash_disbursements.cancel', id=cdv.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div style="margin-bottom:16px;">
+      <div style="margin-bottom:24px;">
         <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Reason <span style="color:var(--red);">*</span></label>
         <textarea name="cancel_reason" rows="3" class="form-control" placeholder="Minimum 10 characters" required minlength="10" style="width:100%;resize:vertical;"></textarea>
-      </div>
-      <div style="margin-bottom:24px;">
-        <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Reversal Date <span style="color:var(--red);">*</span></label>
-        <input type="date" name="reversal_date" class="form-control" value="{{ now.strftime('%Y-%m-%d') }}" required style="width:100%;">
       </div>
       <div style="display:flex;gap:12px;justify-content:flex-end;">
         <button type="button" class="btn btn-secondary" onclick="document.getElementById('cancelModal').style.display='none'">Keep CDV</button>
@@ -108,9 +104,11 @@
       <span class="badge badge-{{ badge.get(cdv.status, 'secondary') }}">{{ cdv.status|title }}</span>
     </div>
     <div class="card-header-actions">
+      {#- A cancelled or voided voucher prints again, stamped (CANC-1, "PRINT-1 A"). -#}
       {% if cd_print_form != 'hidden'
          and ((cd_print_access == 'posted_only' and cdv.status == 'posted')
-         or (cd_print_access == 'draft_and_posted' and cdv.status not in ('voided', 'cancelled'))) %}
+         or (cd_print_access == 'draft_and_posted' and cdv.status not in ('voided', 'cancelled'))
+         or cdv.status in ('cancelled', 'voided')) %}
       <a href="{{ url_for('cash_disbursements.print_cdv', id=cdv.id) }}" target="_blank"
          rel="noopener noreferrer" class="btn btn-secondary">Print Voucher</a>
       {% endif %}

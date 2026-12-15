@@ -22,8 +22,8 @@
 .si-jrnl-meta { padding:8px 20px 0; }
 .si-jrnl-meta h3 { margin:0; font-size:14px; }
 .si-jrnl-meta p { margin:2px 0 0; font-size:12px; color:var(--text-2,#64748b); }
-.si-jrnl-voided td { text-decoration:line-through; background:var(--red-50, #fef2f2); }
-.si-jrnl-voided-badge { font-size:10px; font-weight:600; color:var(--red-700, #b91c1c);
+.si-jrnl-voided td, .si-jrnl-cancelled td { text-decoration:line-through; background:var(--red-50, #fef2f2); }
+.si-jrnl-voided-badge, .si-jrnl-cancelled-badge { font-size:10px; font-weight:600; color:var(--red-700, #b91c1c);
     background:var(--red-50, #fef2f2); border:1px solid var(--red-200, #fecaca);
     padding:1px 6px; border-radius:8px; text-transform:uppercase; }
 .si-jrnl-no-strike { text-decoration:none !important; }
@@ -115,13 +115,14 @@
                 </tr>
                 {% else %}
                 {% set inv = invoice_map.get(row.entry.reference) %}
-                <tr>
+                <tr {% if row.is_cancelled %}class="si-jrnl-cancelled"{% endif %}>
                     <td>{{ row.entry.entry_date.strftime('%b %d, %Y') }}</td>
-                    <td>
+                    <td class="si-jrnl-no-strike">
                         {% if inv %}
                         <a href="{{ url_for('sales_invoices.view', id=inv.id) }}" style="font-weight:600;">{{ row.entry.reference }}</a>
                         {% else %}{{ row.entry.reference or '&mdash;' }}{% endif %}
                         {% if row.is_draft %}<span class="si-jrnl-draft-badge">Draft</span>{% endif %}
+                        {% if row.is_cancelled %}<span class="si-jrnl-cancelled-badge si-jrnl-no-strike">Cancelled</span>{% endif %}
                     </td>
                     <td>{{ inv.customer_po_number if inv else '' }}</td>
                     <td>{{ inv.customer_name if inv else '&mdash;' }}</td>

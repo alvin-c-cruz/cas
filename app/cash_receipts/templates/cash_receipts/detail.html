@@ -46,16 +46,12 @@
 <div id="cancelModal" style="display:none;position:fixed;inset:0;background:var(--backdrop);z-index:1000;align-items:center;justify-content:center;">
   <div style="background:var(--card);border-radius:8px;padding:32px;max-width:480px;width:90%;">
     <h3 style="margin:0 0 12px 0;">Cancel this CRV?</h3>
-    <p style="color:var(--text-2);margin-bottom:20px;">Cancelling <strong>{{ crv.crv_number }}</strong> will create a reversal JE and restore all AR invoice balances. This cannot be undone.</p>
+    <p style="color:var(--text-2);margin-bottom:20px;">Cancelling <strong>{{ crv.crv_number }}</strong> takes its entry out of the books in {{ crv.crv_date.strftime('%B %Y') if crv.crv_date else 'its month' }} (no reversal entry) and restores all AR invoice balances. It stays listed in the journal as CANCELLED. This cannot be undone.</p>
     <form method="POST" action="{{ url_for('cash_receipts.cancel', id=crv.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div style="margin-bottom:16px;">
+      <div style="margin-bottom:24px;">
         <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Reason <span style="color:var(--red);">*</span></label>
         <textarea name="cancel_reason" rows="3" class="form-control" placeholder="Minimum 10 characters" required minlength="10" style="width:100%;resize:vertical;"></textarea>
-      </div>
-      <div style="margin-bottom:24px;">
-        <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Reversal Date <span style="color:var(--red);">*</span></label>
-        <input type="date" name="reversal_date" class="form-control" value="{{ now.strftime('%Y-%m-%d') }}" required style="width:100%;">
       </div>
       <div style="display:flex;gap:12px;justify-content:flex-end;">
         <button type="button" class="btn btn-secondary" onclick="document.getElementById('cancelModal').style.display='none'">Keep CRV</button>
@@ -98,9 +94,11 @@
       <span class="badge badge-{{ badge.get(crv.status, 'secondary') }}">{{ crv.status|title }}</span>
     </div>
     <div class="card-header-actions">
+      {#- A cancelled or voided receipt prints again, stamped (CANC-1, "PRINT-1 A"). -#}
       {% if cr_print_form != 'hidden'
          and ((cr_print_access == 'posted_only' and crv.status == 'posted')
-         or (cr_print_access == 'draft_and_posted' and crv.status not in ('voided', 'cancelled'))) %}
+         or (cr_print_access == 'draft_and_posted' and crv.status not in ('voided', 'cancelled'))
+         or crv.status in ('cancelled', 'voided')) %}
       <a href="{{ url_for('cash_receipts.print_crv', id=crv.id) }}" target="_blank"
          rel="noopener noreferrer" class="btn btn-secondary">Print Voucher</a>
       {% endif %}

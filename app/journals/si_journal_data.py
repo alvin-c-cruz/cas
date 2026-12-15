@@ -36,7 +36,7 @@ def _group_si(account_id, ar_account_id, wht_receivable_id, output_vat_ids):
 
 def build_columnar_si(posted_entries, draft_entries, ar_account_id,
                       wht_receivable_id, output_vat_ids, voided_invoices=None,
-                      draft_amounts=False):
+                      draft_amounts=False, cancelled_entries=None):
     """Pivot journal-entry lines into a columnar SI matrix.
 
     Columns are built only from POSTED entries' accounts, ordered:
@@ -46,6 +46,9 @@ def build_columnar_si(posted_entries, draft_entries, ar_account_id,
     contribute to per-column totals. Draft and voided rows are listed
     with a flag and no amounts, excluded from totals -- except that
     draft_amounts=True (the .xlsx download) pivots drafts like posted rows.
+    cancelled_entries are the JEs of invoices cancelled since 3 Dec 2026 (CANC-M:
+    status 'cancelled', out of the books): listed under their number, is_cancelled,
+    with no amounts and outside the totals.
 
     Returns dict: columns, rows, totals, grand_total, balanced.
     """
@@ -69,14 +72,21 @@ def build_columnar_si(posted_entries, draft_entries, ar_account_id,
         return cells
 
     for je in posted_entries:
-        rows.append({'entry': je, 'cells': pivot(je), 'is_draft': False, 'is_voided': False})
+        rows.append({'entry': je, 'cells': pivot(je), 'is_draft': False, 'is_voided': False,
+                     'is_cancelled': False})
 
     for je in draft_entries:
         cells = pivot(je) if draft_amounts else {}
-        rows.append({'entry': je, 'cells': cells, 'is_draft': True, 'is_voided': False})
+        rows.append({'entry': je, 'cells': cells, 'is_draft': True, 'is_voided': False,
+                     'is_cancelled': False})
+
+    for je in cancelled_entries or ():
+        rows.append({'entry': je, 'cells': {}, 'is_draft': False, 'is_voided': False,
+                     'is_cancelled': True, 'out_of_books': True})
 
     for invoice in voided_invoices:
-        rows.append({'invoice': invoice, 'entry': None, 'cells': {}, 'is_draft': False, 'is_voided': True})
+        rows.append({'invoice': invoice, 'entry': None, 'cells': {}, 'is_draft': False,
+                     'is_voided': True, 'is_cancelled': False})
 
     ordered = sorted(
         accounts_by_id.values(),
@@ -133,8 +143,11 @@ def build_si_journal_xlsx(columns, rows, date_from, date_to, company_name, branc
                                    [posted_flag(False)]))
             continue
         no, drs, customer, particulars = identity(r['entry'])
+        if r.get('is_cancelled'):
+            particulars = '[CANCELLED] ' + (particulars or '')
         out.append(journal_row([text_date(r['entry'].entry_date), no, drs, customer, particulars],
-                               r['cells'], [posted_flag(not r['is_draft'])]))
+                               r['cells'],
+                               [posted_flag(not r['is_draft'] and not r.get('out_of_books'))]))
     return build_legacy_journal_xlsx(
         'SJ', 'Sales Journal', ('Date', 'No.', 'Invoice Number', 'Customer', 'Particulars'),
         order_account_columns(columns, first_ids=first_account_ids, last_ids=revenue_account_ids),

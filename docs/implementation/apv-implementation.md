@@ -105,9 +105,12 @@ draft  →  posted  →  partially_paid  →  paid
 
 - **draft → posted**: `post` route (accountant/admin). Promotes the linked draft JE to `posted`.
   Requires `vendor_invoice_number` and `vendor_invoice_date` when VAT or WHT is non-zero.
-- **posted → cancelled**: `cancel` route (accountant/admin). Creates a full reversal JE
-  (`entry_type='reversal'`, `is_reversing=True`). Requires cancel reason (≥10 chars) and
-  reversal date. Blocked if `amount_paid > 0`.
+- **posted → cancelled**: `cancel` route (accountant/admin). Makes **no reversal JE** (CANC-M,
+  owner 2 Dec 2026): the bill's own entry is marked `cancelled` with its lines kept, so it
+  leaves the books; the AP journal lists the number as CANCELLED with blank amounts. Requires a
+  cancel reason (≥10 chars) and an open month for the entry's own date; refused when a line is
+  cleared in a bank reconciliation. Blocked if `amount_paid > 0`. Rules in
+  `app/common/cancel_entry.py`.
 - **draft → voided**: `void` route (staff+). No reversal JE needed — the draft JE is
   deleted. Requires void reason (≥10 chars). Attachments deleted from disk.
 
@@ -136,8 +139,9 @@ balances exactly.
 `bill.vat_amount` differs from the computed sum. The difference is applied to the largest
 VAT bucket. Raises `ValueError` if any bucket would go negative.
 
-**Reversal JE (`_create_reversal_je`):** Swaps every debit/credit from the source JE.
-Used for both `cancel` and any future void-of-posted flows.
+**Cancel (no reversal JE since CANC-M, 3 Dec 2026):** `take_entry_out_of_books()` in
+`app/common/cancel_entry.py` marks the stored entry `cancelled`; `_create_reversal_je` was
+removed. Bills cancelled before then keep their posted entry and the reversal JE beside it.
 
 ---
 
@@ -195,7 +199,7 @@ code. Company name, address, and TIN are pulled from `AppSettings`.
 | `create` | Bill saved (create route) |
 | `update` | Bill edited (edit route) |
 | `post` | Bill status changed to `posted` |
-| `cancel` | Bill cancelled with reversal |
+| `cancel` | Bill cancelled; its entry out of the books (no reversal since 3 Dec 2026) |
 | `void` | Draft bill voided |
 | `export_excel` / `export_csv` | Export routes |
 | `create` (module `purchase_bill_attachment`) | File uploaded |

@@ -99,6 +99,7 @@ def _assemble_columnar(books, branch_id, df, dt):
     ).order_by(JournalEntry.entry_date).all()
     si_posted = [e for e in si_entries if e.status == 'posted']
     si_drafts = [e for e in si_entries if e.status == 'draft']
+    si_cancelled = [e for e in si_entries if e.status == 'cancelled']   # CANC-M
 
     voided_invoices = SalesInvoice.query.filter(
         SalesInvoice.branch_id == branch_id,
@@ -111,7 +112,8 @@ def _assemble_columnar(books, branch_id, df, dt):
     books['sales_journal'] = {
         'title': 'Sales Journal', 'kind': 'columnar',
         'data': build_columnar_si(si_posted, si_drafts, ar_id, wht_recv_id, output_vat_ids,
-                                  voided_invoices=voided_invoices),
+                                  voided_invoices=voided_invoices,
+                                  cancelled_entries=si_cancelled),
     }
 
     # ── Purchase Journal ──────────────────────────────────────────────────────
@@ -126,6 +128,7 @@ def _assemble_columnar(books, branch_id, df, dt):
     ).order_by(JournalEntry.entry_date).all()
     ap_posted = [e for e in ap_entries if e.status == 'posted']
     ap_drafts = [e for e in ap_entries if e.status == 'draft']
+    ap_cancelled = [e for e in ap_entries if e.status == 'cancelled']   # CANC-M
 
     voided_aps = AccountsPayable.query.filter(
         AccountsPayable.branch_id == branch_id,
@@ -138,7 +141,7 @@ def _assemble_columnar(books, branch_id, df, dt):
     books['purchase_journal'] = {
         'title': 'Purchase Journal', 'kind': 'columnar',
         'data': build_columnar(ap_posted, ap_drafts, ap_id, wt_id, input_vat_ids,
-                               voided_bills=voided_aps),
+                               voided_bills=voided_aps, cancelled_entries=ap_cancelled),
     }
 
     # ── Cash Receipts Book ────────────────────────────────────────────────────
@@ -153,6 +156,7 @@ def _assemble_columnar(books, branch_id, df, dt):
     ).order_by(JournalEntry.entry_date).all()
     cr_posted = [e for e in cr_entries if e.status == 'posted']
     cr_drafts = [e for e in cr_entries if e.status == 'draft']
+    cr_out = [e for e in cr_entries if e.status == 'cancelled']   # CANC-M
 
     cr_refs = [e.reference for e in cr_entries if e.reference]
     crvs = CashReceiptVoucher.query.filter(
@@ -170,7 +174,8 @@ def _assemble_columnar(books, branch_id, df, dt):
     books['cash_receipts'] = {
         'title': 'Cash Receipts Book', 'kind': 'columnar',
         'data': build_columnar_cr(cr_posted, cr_drafts, cr_ar_id, cr_wht_id, cr_vat_ids,
-                                  cancelled_refs=cr_cancelled, voided_crvs=voided_crvs),
+                                  cancelled_refs=cr_cancelled, voided_crvs=voided_crvs,
+                                  cancelled_entries=cr_out),
     }
 
     # ── Cash Disbursements Book ───────────────────────────────────────────────
@@ -185,6 +190,7 @@ def _assemble_columnar(books, branch_id, df, dt):
     ).order_by(JournalEntry.entry_date).all()
     cd_posted = [e for e in cd_entries if e.status == 'posted']
     cd_drafts = [e for e in cd_entries if e.status == 'draft']
+    cd_out = [e for e in cd_entries if e.status == 'cancelled']   # CANC-M
 
     cd_refs = [e.reference for e in cd_entries if e.reference]
     cdvs = CashDisbursementVoucher.query.filter(
@@ -202,5 +208,6 @@ def _assemble_columnar(books, branch_id, df, dt):
     books['cash_disbursements'] = {
         'title': 'Cash Disbursements Book', 'kind': 'columnar',
         'data': build_columnar_cd(cd_posted, cd_drafts, cd_ap_id, cd_wt_id, cd_vat_ids,
-                                  cancelled_refs=cd_cancelled, voided_cdvs=voided_cdvs),
+                                  cancelled_refs=cd_cancelled, voided_cdvs=voided_cdvs,
+                                  cancelled_entries=cd_out),
     }

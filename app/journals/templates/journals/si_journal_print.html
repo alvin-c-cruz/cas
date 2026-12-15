@@ -26,8 +26,8 @@
   .sij-table th.credit-col { background: #b71c1c; }
   .sij-table th.debit-col  { background: #1565c0; }
   .sij-row-draft  td { background: #fffde7; }
-  .sij-row-voided td { background: #ffebee; text-decoration: line-through; }
-  .sij-row-voided td.no-strike { text-decoration: none; }
+  .sij-row-voided td, .sij-row-cancelled td { background: #ffebee; text-decoration: line-through; }
+  .sij-row-voided td.no-strike, .sij-row-cancelled td.no-strike { text-decoration: none; }
   .sij-total td { border-top: 2px solid #111; font-weight: 700; background: #f0f0f0; }
   .balance-warning { margin-top: 10px; font-size: 11px; font-weight: 700; color: #b91c1c; }
   .audit-footer { margin-top: 8px; font-size: 9px; color: #888; text-align: right;
@@ -100,12 +100,16 @@
         </tr>
         {% else %}
         {% set inv = invoice_map.get(row.entry.reference) %}
-        <tr {% if row.is_draft %}class="sij-row-draft"{% endif %}>
+        <tr {% if row.is_cancelled %}class="sij-row-cancelled"{% elif row.is_draft %}class="sij-row-draft"{% endif %}>
           <td>{{ row.entry.entry_date.strftime('%d-%b-%Y') }}</td>
-          <td>{{ row.entry.reference or '—' }}</td>
+          <td class="no-strike">{{ row.entry.reference or '—' }}</td>
           <td>{{ inv.customer_po_number if inv else '' }}</td>
           <td>{{ inv.customer_name if inv else '—' }}</td>
-          <td>{{ ('[DRAFT] ' + ((inv.notes if inv else '') or '')) if row.is_draft else ((inv.notes if inv else '') or '') }}</td>
+          <td>
+            {%- if row.is_cancelled -%}[CANCELLED] {% endif -%}
+            {%- if row.is_draft -%}[DRAFT] {% endif -%}
+            {{- (inv.notes if inv else '') or '' -}}
+          </td>
           {% for col in matrix.columns %}
           <td class="num">
             {%- if not row.is_draft and col.account_id in row.cells and row.cells[col.account_id] != 0 -%}

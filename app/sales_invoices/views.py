@@ -20,7 +20,7 @@ from app.utils.export import export_to_excel, export_to_csv
 from app.utils.line_mode import validate_line_mode
 from app.utils.wt_labels import wt_label
 from app.utils.cache_helpers import get_active_units, get_active_products
-from app.journal_entries.utils import generate_entry_number, generate_jv_number
+from app.journal_entries.utils import generate_entry_number
 from app.settings import AppSettings
 from app.sales_invoices.preprinted_layout import (
     get_layout, save_layout, FONT_GROUPS, COLUMN_LABELS, PAPER_SIZES, PAPER_LABELS,
@@ -92,7 +92,8 @@ VALID_INVOICE_STATUSES = {'draft', 'posted', 'partially_paid', 'paid', 'voided',
 ADMIN_EDITABLE_STATUSES = ('posted', 'partially_paid', 'paid')
 
 #: Statuses the administrator may hard-delete. A cancelled invoice is not among them:
-#: its reversal JE is already part of the books. A paid one passes the status test but
+#: it stays listed in the books under its number (CANC-M, 3 Dec 2026), and one cancelled
+#: before then has a reversal JE in the books. A paid one passes the status test but
 #: is refused by its receipts (_documents_on), which must go first.
 ADMIN_DELETABLE_STATUSES = ('draft', 'posted', 'partially_paid', 'paid', 'voided')
 
@@ -512,62 +513,6 @@ def _post_invoice_je(invoice, user_id):
             "Ensure every line item has a revenue account assigned.")
     return je
 
-
-def _create_reversal_je(invoice, reversal_date, user_id, label='Cancel'):
-    """Swap debits/credits of the stored JE — used by cancel and void."""
-    from app.journal_entries.models import JournalEntry, JournalEntryLine
-
-    source_je = invoice.journal_entry
-    if source_je is None:
-        raise ValueError(
-            f'Invoice {invoice.invoice_number} has no stored journal entry to reverse.')
-
-    entry_number = generate_jv_number(invoice.branch_id)  # reversal is a General Journal entry
-    je = JournalEntry(
-        entry_number=entry_number,
-        entry_date=reversal_date,
-        description=f'Sales Invoice {label} — {invoice.invoice_number} (reversal)',
-        reference=f'{label.upper()[:6]}-{invoice.invoice_number}',
-        entry_type='reversal',
-        is_reversing=True,
-        reversed_entry_id=source_je.id,
-        branch_id=invoice.branch_id,
-        created_by_id=user_id,
-        status='posted',
-        posted_by_id=user_id,
-        posted_at=ph_now(),
-        is_balanced=False,
-        total_debit=Decimal('0.00'),
-        total_credit=Decimal('0.00'),
-    )
-    db.session.add(je)
-    db.session.flush()
-
-    source_lines = source_je.lines.all()
-    if not source_lines:
-        db.session.rollback()
-        raise ValueError(
-            f'Cannot reverse JE {source_je.entry_number}: it has no lines.')
-
-    for i, src in enumerate(source_lines, start=1):
-        db.session.add(JournalEntryLine(
-            entry_id=je.id, line_number=i,
-            account_id=src.account_id,
-            description=f'{label}: {src.description}' if src.description else label,
-            debit_amount=src.credit_amount,   # swap
-            credit_amount=src.debit_amount,   # swap
-        ))
-    db.session.flush()
-
-    je.calculate_totals()
-    if not je.is_balanced:
-        raise ValueError(f'Reversal JE is not balanced '
-                         f'(debit={je.total_debit}, credit={je.total_credit}).')
-
-    # Link the source JE to its reversal
-    source_je.reversed_by_id = je.id
-
-    return je
 
 
 # ---------------------------------------------------------------------------
@@ -1452,16 +1397,17 @@ def cancel(id):
     if len(cancel_reason) < 10:
         flash('Cancellation reason must be at least 10 characters.', 'error')
         return redirect(url_for('sales_invoices.view', id=id))
-    reversal_date_str = request.form.get('reversal_date', '')
-    try:
-        reversal_date = date.fromisoformat(reversal_date_str)
-    except ValueError:
-        flash('Invalid reversal date.', 'error')
+    # CANC-M (owner, 2 Dec 2026): no reversal JE and no reversal date -- the invoice's own
+    # entry leaves the books in its own month, which must be open.
+    from app.common.cancel_entry import (CANCEL_FLASH, cancel_audit_note, cancel_refusal,
+                                         take_entry_out_of_books)
+    refusal = cancel_refusal(invoice.journal_entry, invoice.invoice_date, 'Sales Invoice',
+                             invoice.invoice_number)
+    if refusal:
+        flash(refusal, 'error')
         return redirect(url_for('sales_invoices.view', id=id))
-    if not validate_transaction_date_with_flash(reversal_date, 'Reversal'):
-        return redirect(url_for('sales_invoices.view', id=id))
     try:
-        _create_reversal_je(invoice, reversal_date, current_user.id, label='Cancel')
+        je = take_entry_out_of_books(invoice.journal_entry, invoice.invoice_number)
         invoice.status = 'cancelled'
         invoice.cancelled_at = ph_now()
         invoice.cancel_reason = cancel_reason
@@ -1469,8 +1415,12 @@ def cancel(id):
         db.session.commit()
         log_audit('sales_invoice', 'cancel', invoice.id,
                   f'{invoice.invoice_number} - {invoice.customer_name}',
-                  notes=f'Cancelled by {current_user.username}. Reason: {cancel_reason}')
-        flash(f'Sales Invoice "{invoice.invoice_number}" cancelled. Reversal JE created.', 'success')
+                  old_values={'status': 'posted', 'journal_entry_status': 'posted'},
+                  new_values={'status': 'cancelled', 'journal_entry_status': 'cancelled',
+                              'cancel_reason': cancel_reason},
+                  notes=(f'Cancelled by {current_user.username}. Reason: {cancel_reason}. '
+                         f'{cancel_audit_note(je)}'))
+        flash(f'Sales Invoice "{invoice.invoice_number}" cancelled. {CANCEL_FLASH}', 'success')
     except ValueError as e:
         db.session.rollback()
         flash(str(e), 'error')
@@ -1552,8 +1502,8 @@ def delete(id):
         abort(403)
     invoice = _get_invoice_or_404(id)
     if invoice.status not in ADMIN_DELETABLE_STATUSES:
-        flash(f'A {invoice.status} Sales Invoice cannot be deleted: its reversal entry is '
-              'already part of the books.', 'error')
+        flash(f'A {invoice.status} Sales Invoice cannot be deleted: it stays listed in the '
+              'books under its number.', 'error')
         return redirect(url_for('sales_invoices.view', id=id))
     reason = clean_reason(request.form.get('delete_reason'))
     if not reason:
@@ -1633,9 +1583,11 @@ def print_invoice(id):
     # sv_print_access (posted_only/draft_and_posted) -- the route must refuse the same
     # way, or a direct GET bypasses a hidden button entirely.
     sv_print_access = AppSettings.get_setting('sv_print_access', 'posted_only')
+    from app.common.cancel_entry import STAMPED_STATUSES
     status_ok = (invoice.status in ('posted', 'partially_paid', 'paid')) \
         if sv_print_access != 'draft_and_posted' \
         else (invoice.status not in ('voided', 'cancelled'))
+    status_ok = status_ok or invoice.status in STAMPED_STATUSES   # CANC-1: prints stamped
     if not status_ok:
         flash('This invoice is not eligible for printing yet.', 'error')
         return redirect(url_for('sales_invoices.view', id=id))

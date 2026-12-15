@@ -166,9 +166,12 @@ class TestVatBuckets:
         assert AccountsPayable.query.first() is None
 
 
-class TestReversalMirrorsJE:
-    def test_cancel_reverses_bucketed_lines(self, client, db_session,
-                                            admin_user, main_branch):
+class TestCancelTakesBucketedEntryOut:
+    """CANC-M (3 Dec 2026): a cancel makes no reversal JE. The bill's own bucketed entry is
+    marked cancelled with every line kept as booked, so no input-VAT bucket keeps an amount."""
+
+    def test_cancel_takes_bucketed_lines_out_of_the_books(self, client, db_session,
+                                                          admin_user, main_branch):
         w = setup_world(db_session)
         login(client)
         with client.session_transaction() as sess:
@@ -187,34 +190,33 @@ class TestReversalMirrorsJE:
         db_session.commit()
         client.post(f'/accounts-payable/{bill.id}/post', follow_redirects=True)
         client.post(f'/accounts-payable/{bill.id}/cancel', data={
-            'cancel_reason': 'bucket reversal test reason',
-            'reversal_date': '2026-06-12',
+            'cancel_reason': 'bucket cancel test reason',
         }, follow_redirects=True)
 
         bill = AccountsPayable.query.order_by(AccountsPayable.id.desc()).first()
         assert bill.status == 'cancelled'
-        reversal = (JournalEntry.query
-                    .filter(JournalEntry.reference.like(f'%{ap_number}%'),
-                            JournalEntry.entry_type == 'reversal').first())
-        assert reversal is not None
-        assert reversal.is_balanced
+        assert JournalEntry.query.filter_by(entry_type='reversal').count() == 0
+        own = bill.journal_entry
+        assert own.status == 'cancelled'
+        assert own.is_balanced
         sums = {}
-        for l in reversal.lines.all():
+        for l in own.lines.all():
             sums.setdefault(l.account.code, Decimal('0.00'))
-            sums[l.account.code] += l.credit_amount - l.debit_amount
-        # reversal CREDITS what the original debited
+            sums[l.account.code] += l.debit_amount - l.credit_amount
+        # the per-bucket input VAT stays readable on the kept lines, as booked
         assert sums['10502'] == Decimal('240.00')
         assert sums['10503'] == Decimal('60.00')
-        # AP was credited originally -> the reversal debits it, so credit - debit < 0
         assert sums['20101'] < 0
+        # ... and nothing of it is left in the posted books
+        from app.journal_entries.models import JournalEntryLine
+        posted = (JournalEntryLine.query.join(JournalEntry)
+                  .filter(JournalEntry.status == 'posted',
+                          JournalEntry.reference == ap_number).count())
+        assert posted == 0
 
     def test_cancel_without_stored_je_raises_clear_error(self, client, db_session,
                                                          admin_user, main_branch):
-        """A posted bill whose JE link is gone must fail loudly, not book a
-        wrong reversal rebuilt from totals."""
-        import pytest as _pytest
-        from app.accounts_payable.views import _create_reversal_je
-
+        """A posted bill whose JE link is gone is refused, not cancelled half-way."""
         w = setup_world(db_session)
         login(client)
         with client.session_transaction() as sess:
@@ -224,8 +226,18 @@ class TestReversalMirrorsJE:
              'account_id': w['69903'].id, 'wt_id': None, 'wt_rate': None},
         ], number='AP-BKT-0007')
         bill = AccountsPayable.query.order_by(AccountsPayable.id.desc()).first()
+        bill.vendor_invoice_number = 'SI-7'
+        bill.vendor_invoice_date = date(2026, 6, 12)
+        db_session.commit()
+        client.post(f'/accounts-payable/{bill.id}/post', follow_redirects=True)
+        db_session.refresh(bill)
+        assert bill.status == 'posted'
         bill.journal_entry_id = None
         db_session.commit()
-        with _pytest.raises(ValueError, match='no stored journal entry'):
-            _create_reversal_je(bill, date(2026, 6, 12), admin_user.id,
-                                label='Cancel')
+
+        client.post(f'/accounts-payable/{bill.id}/cancel', data={
+            'cancel_reason': 'bucket cancel test reason',
+        }, follow_redirects=True)
+
+        db_session.refresh(bill)
+        assert bill.status == 'posted', 'no entry to take out: the cancel is rolled back'

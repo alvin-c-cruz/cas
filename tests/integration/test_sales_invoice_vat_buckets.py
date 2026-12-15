@@ -162,11 +162,12 @@ class TestOutputVatBuckets:
 
 
 # --------------------------------------------------------------------------
-# 3c — reversal JE mirrors the stored JE
+# 3c — a cancel takes the stored JE out of the books as booked (CANC-M, 3 Dec
+# 2026: no reversal JE any more; the bucketed lines stay readable, marked cancelled)
 # --------------------------------------------------------------------------
 
-class TestReversalMirrorsJE:
-    def test_reversal_negates_every_line_and_balances(self, db_session, accountant_user):
+class TestCancelKeepsStoredJE:
+    def test_cancel_keeps_every_line_as_booked(self, db_session, accountant_user):
         from app.withholding_tax.models import WithholdingTax
         customer, branch = _customer(db_session), _branch(db_session)
         _acct(db_session, '10201', 'AR - Trade', 'Asset', 'debit')
@@ -192,19 +193,20 @@ class TestReversalMirrorsJE:
         inv.journal_entry = je
         db_session.flush()
         original = _net_by_code(je)
+        from app.common.cancel_entry import take_entry_out_of_books
+        from app.journal_entries.models import JournalEntry
+        before = JournalEntry.query.count()
 
-        rev_je = sv._create_reversal_je(inv, date(2026, 6, 30), accountant_user.id)
+        out = take_entry_out_of_books(inv.journal_entry, inv.invoice_number)
         db_session.flush()
 
-        assert rev_je.is_balanced
-        assert rev_je.entry_type == 'reversal'
-        reversed_net = _net_by_code(rev_je)
-        # same accounts, each net exactly negated (every debit↔credit swapped)
-        assert set(reversed_net) == set(original)
-        for code, amt in original.items():
-            assert reversed_net[code] == -amt, f'{code}: {reversed_net[code]} != {-amt}'
+        assert out is je
+        assert out.status == 'cancelled'
+        assert out.is_balanced
+        assert JournalEntry.query.count() == before, 'no reversal entry'
+        assert _net_by_code(out) == original, 'every bucketed line kept as booked'
 
-    def test_reversal_without_stored_je_raises(self, db_session, accountant_user):
+    def test_cancel_without_stored_je_raises(self, db_session, accountant_user):
         customer, branch = _customer(db_session), _branch(db_session)
         inv = SalesInvoice(branch_id=branch.id, invoice_number='SI-REV-02',
                            invoice_date=date(2026, 6, 14), due_date=date(2026, 7, 14),
@@ -213,5 +215,6 @@ class TestReversalMirrorsJE:
         db_session.add(inv)
         db_session.flush()  # no journal entry attached
 
-        with pytest.raises(ValueError, match='no stored journal entry'):
-            sv._create_reversal_je(inv, date(2026, 6, 30), accountant_user.id)
+        from app.common.cancel_entry import take_entry_out_of_books
+        with pytest.raises(ValueError, match='no journal entry'):
+            take_entry_out_of_books(inv.journal_entry, inv.invoice_number)

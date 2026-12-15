@@ -62,6 +62,7 @@
 {% include '_pp_print_shift.html' %}
 </head>
 <body style="font-family: {{ layout.page.fontFamily }};" data-can-edit="{{ 'true' if can_edit_layout else 'false' }}" data-paper="{{ layout.paper }}" data-invoice-branch-id="{{ invoice.branch_id }}">
+{% with doc_status=invoice.status %}{% include '_doc_stamp.html' %}{% endwith %}
 
 {# A box width (0 = content-sized) and, inside it, left or right justification. #}
 {% macro box_style(b) %}{% if b.width %}width:{{ b.width }}px;text-align:{{ b.align }};{% endif %}{% endmacro %}

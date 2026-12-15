@@ -32,7 +32,7 @@ from app.periods.utils import validate_transaction_date, validate_transaction_da
 from app.common.admin_override import (RECONCILED, REASON_REQUIRED, clean_reason,
                                        is_override_user, journal_entry_snapshot, log_override,
                                        reconciled_line_count)
-from app.journal_entries.utils import generate_entry_number, generate_jv_number
+from app.journal_entries.utils import generate_entry_number
 from app.posting.buckets import group_tax_buckets, reconcile_buckets_to_total
 from app.utils.branch_scope import require_same_branch
 from datetime import date
@@ -314,7 +314,8 @@ def _check_payee_from_form(form, payment_method, payee_type, payee):
     return typed or default_check_payee(payee_type, payee) or None
 
 #: Statuses the administrator may hard-delete (owner, 2026-10-06). A cancelled voucher
-#: is not among them: its reversal JE is already part of the books.
+#: is not among them: it stays listed in the books under its number (CANC-M, 3 Dec 2026),
+#: and one cancelled before then has a reversal JE in the books.
 ADMIN_DELETABLE_STATUSES = ('draft', 'posted', 'voided')
 
 
@@ -694,50 +695,6 @@ def _post_cdv_je(cdv, user_id):
             f"(debit={je.total_debit}, credit={je.total_credit}). "
             "Ensure every expense line has an account assigned."
         )
-    return je
-
-
-def _create_cdv_reversal_je(cdv, reversal_date, user_id):
-    """Swap all debits/credits from the CDV's original JE."""
-    from app.journal_entries.models import JournalEntry, JournalEntryLine
-
-    source_je = cdv.journal_entry
-    if source_je is None:
-        raise ValueError(f'CDV {cdv.cdv_number} has no journal entry to reverse.')
-
-    entry_number = generate_jv_number(cdv.branch_id)  # reversal is a General Journal entry
-    je = JournalEntry(
-        entry_number=entry_number,
-        entry_date=reversal_date,
-        description=f'CDV Cancel — {cdv.cdv_number} (reversal)',
-        reference=f'CANCEL-{cdv.cdv_number}',
-        entry_type='reversal',
-        is_reversing=True,
-        reversed_entry_id=source_je.id,
-        branch_id=cdv.branch_id,
-        created_by_id=user_id,
-        status='posted',
-        posted_by_id=user_id,
-        posted_at=ph_now(),
-        is_balanced=False,
-        total_debit=Decimal('0.00'),
-        total_credit=Decimal('0.00')
-    )
-    db.session.add(je)
-    db.session.flush()
-
-    for i, src in enumerate(source_je.lines.all(), start=1):
-        rev = JournalEntryLine(
-            entry_id=je.id, line_number=i,
-            account_id=src.account_id,
-            description=f'Cancel: {src.description}',
-            debit_amount=src.credit_amount,
-            credit_amount=src.debit_amount
-        )
-        db.session.add(rev)
-
-    db.session.flush()
-    je.calculate_totals()
     return je
 
 
@@ -1744,14 +1701,13 @@ def cancel(id):
     if len(cancel_reason) < 10:
         flash('Cancellation reason must be at least 10 characters.', 'error')
         return redirect(url_for('cash_disbursements.view', id=id))
-    reversal_date_str = request.form.get('reversal_date', '')
-    try:
-        reversal_date = date.fromisoformat(reversal_date_str)
-    except ValueError:
-        flash('Invalid reversal date.', 'error')
-        return redirect(url_for('cash_disbursements.view', id=id))
-    # The reversal JE posts on reversal_date, so that period must be open.
-    if not validate_transaction_date_with_flash(reversal_date, 'Reversal'):
+    # CANC-M (owner, 2 Dec 2026): no reversal JE and no reversal date -- the voucher's own
+    # entry leaves the books in its own month, which must be open.
+    from app.common.cancel_entry import (CANCEL_FLASH, cancel_audit_note, cancel_refusal,
+                                         take_entry_out_of_books)
+    refusal = cancel_refusal(cdv.journal_entry, cdv.cdv_date, 'CDV', cdv.cdv_number)
+    if refusal:
+        flash(refusal, 'error')
         return redirect(url_for('cash_disbursements.view', id=id))
     try:
         _reverse_ap_payments(cdv)
@@ -1759,7 +1715,7 @@ def cancel(id):
         # once the payment is reversed -- reopen it in the same transaction.
         from app.purchase_billing import reopen_rrs_settled_by
         reopened = reopen_rrs_settled_by(cdv)
-        _create_cdv_reversal_je(cdv, reversal_date, current_user.id)
+        je = take_entry_out_of_books(cdv.journal_entry, cdv.cdv_number)
         cdv.status = 'cancelled'
         cdv.cancelled_at = ph_now()
         cdv.cancel_reason = cancel_reason
@@ -1768,7 +1724,11 @@ def cancel(id):
             module='cash_disbursement', action='cancel',
             record_id=cdv.id,
             record_identifier=f'{cdv.cdv_number} - {cdv.vendor_name}',
-            notes=f'Cancelled by {current_user.username}. Reason: {cancel_reason}'
+            old_values={'status': 'posted', 'journal_entry_status': 'posted'},
+            new_values={'status': 'cancelled', 'journal_entry_status': 'cancelled',
+                        'cancel_reason': cancel_reason},
+            notes=(f'Cancelled by {current_user.username}. Reason: {cancel_reason}. '
+                   f'{cancel_audit_note(je)}')
         )
         for rr in reopened:
             log_audit(module='receiving_reports', action='reopen_settlement',
@@ -1776,7 +1736,7 @@ def cancel(id):
                       old_values={'status': 'billed', 'settled_cdv': cdv.cdv_number},
                       new_values={'status': 'approved', 'settled_cdv': None},
                       notes=f'CDV {cdv.cdv_number} cancelled -- its settlement reopened.')
-        flash(f'CDV "{cdv.cdv_number}" cancelled. Reversal JE created.', 'success')
+        flash(f'CDV "{cdv.cdv_number}" cancelled. {CANCEL_FLASH}', 'success')
         if reopened:
             flash('Reopened as unbilled: Receiving Report '
                   + ', '.join(rr.rr_number for rr in reopened) + '.', 'warning')
@@ -1805,8 +1765,8 @@ def delete(id):
         abort(403)
     cdv = _get_cdv_or_404(id)
     if cdv.status not in ADMIN_DELETABLE_STATUSES:
-        flash(f'A {cdv.status} CDV cannot be deleted: its reversal entry is already part '
-              'of the books.', 'error')
+        flash(f'A {cdv.status} CDV cannot be deleted: it stays listed in the books under '
+              'its number.', 'error')
         return redirect(url_for('cash_disbursements.view', id=id))
     reason = clean_reason(request.form.get('delete_reason'))
     if not reason:
@@ -1889,8 +1849,10 @@ def print_cdv(id):
     # cd_print_access (posted_only/draft_and_posted) -- the route must refuse the
     # same way, or a direct GET bypasses a hidden button entirely.
     cd_print_access = AppSettings.get_setting('cd_print_access', 'posted_only')
+    from app.common.cancel_entry import STAMPED_STATUSES
     status_ok = (cdv.status == 'posted') if cd_print_access != 'draft_and_posted' \
         else (cdv.status not in ('voided', 'cancelled'))
+    status_ok = status_ok or cdv.status in STAMPED_STATUSES   # CANC-1: prints stamped
     if not status_ok:
         flash('This voucher is not eligible for printing yet.', 'error')
         return redirect(url_for('cash_disbursements.view', id=id))

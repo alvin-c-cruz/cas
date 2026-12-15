@@ -26,7 +26,7 @@ from app.common.admin_override import (RECONCILED, REASON_REQUIRED, clean_reason
                                        is_override_user, journal_entry_snapshot, log_override,
                                        reconciled_line_count)
 from app.customers.views import build_customer_quick_add_form
-from app.journal_entries.utils import generate_entry_number, generate_jv_number
+from app.journal_entries.utils import generate_entry_number
 from app.posting.buckets import group_tax_buckets, reconcile_buckets_to_total
 from app.utils.branch_scope import require_same_branch
 from datetime import date
@@ -340,50 +340,6 @@ def _post_crv_je(crv, user_id):
     return je
 
 
-def _create_crv_reversal_je(crv, reversal_date, user_id):
-    """Swap all debits/credits from the CRV's original JE."""
-    from app.journal_entries.models import JournalEntry, JournalEntryLine
-
-    source_je = crv.journal_entry
-    if source_je is None:
-        raise ValueError(f'CRV {crv.crv_number} has no journal entry to reverse.')
-
-    entry_number = generate_jv_number(crv.branch_id)  # reversal is a General Journal entry
-    je = JournalEntry(
-        entry_number=entry_number,
-        entry_date=reversal_date,
-        description=f'CRV Cancel — {crv.crv_number} (reversal)',
-        reference=f'CANCEL-{crv.crv_number}',
-        entry_type='reversal',
-        is_reversing=True,
-        reversed_entry_id=source_je.id,
-        branch_id=crv.branch_id,
-        created_by_id=user_id,
-        status='posted',
-        posted_by_id=user_id,
-        posted_at=ph_now(),
-        is_balanced=False,
-        total_debit=Decimal('0.00'),
-        total_credit=Decimal('0.00')
-    )
-    db.session.add(je)
-    db.session.flush()
-
-    for i, src in enumerate(source_je.lines.all(), start=1):
-        rev = JournalEntryLine(
-            entry_id=je.id, line_number=i,
-            account_id=src.account_id,
-            description=f'Cancel: {src.description}',
-            debit_amount=src.credit_amount,
-            credit_amount=src.debit_amount
-        )
-        db.session.add(rev)
-
-    db.session.flush()
-    je.calculate_totals()
-    return je
-
-
 def _debits_first(rows):
     """Presentation rule: DEBIT legs before CREDIT legs (a posted voucher stores its JE
     credit-first, so stored order would show credits above debits). Intra-group order is
@@ -580,7 +536,8 @@ def _reverse_ar_collections(crv):
 # ---------------------------------------------------------------------------
 
 #: Statuses the administrator may hard-delete. A cancelled receipt is not among them:
-#: its reversal JE is already part of the books.
+#: it stays listed in the books under its number (CANC-M, 3 Dec 2026), and one cancelled
+#: before then has a reversal JE in the books.
 ADMIN_DELETABLE_STATUSES = ('draft', 'posted', 'voided')
 
 _CRV_AUDIT_FIELDS = ['crv_number', 'crv_date', 'customer_name', 'payment_method',
@@ -1403,18 +1360,17 @@ def cancel(id):
     if len(cancel_reason) < 10:
         flash('Cancellation reason must be at least 10 characters.', 'error')
         return redirect(url_for('cash_receipts.view', id=id))
-    reversal_date_str = request.form.get('reversal_date', '')
-    try:
-        reversal_date = date.fromisoformat(reversal_date_str)
-    except ValueError:
-        flash('Invalid reversal date.', 'error')
-        return redirect(url_for('cash_receipts.view', id=id))
-    # The reversal JE posts on reversal_date, so that period must be open.
-    if not validate_transaction_date_with_flash(reversal_date, 'Reversal'):
+    # CANC-M (owner, 2 Dec 2026): no reversal JE and no reversal date -- the receipt's own
+    # entry leaves the books in its own month, which must be open.
+    from app.common.cancel_entry import (CANCEL_FLASH, cancel_audit_note, cancel_refusal,
+                                         take_entry_out_of_books)
+    refusal = cancel_refusal(crv.journal_entry, crv.crv_date, 'CRV', crv.crv_number)
+    if refusal:
+        flash(refusal, 'error')
         return redirect(url_for('cash_receipts.view', id=id))
     try:
         _reverse_ar_collections(crv)
-        _create_crv_reversal_je(crv, reversal_date, current_user.id)
+        je = take_entry_out_of_books(crv.journal_entry, crv.crv_number)
         crv.status = 'cancelled'
         crv.cancelled_at = ph_now()
         crv.cancel_reason = cancel_reason
@@ -1423,9 +1379,13 @@ def cancel(id):
             module='cash_receipt', action='cancel',
             record_id=crv.id,
             record_identifier=f'{crv.crv_number} - {crv.customer_name}',
-            notes=f'Cancelled by {current_user.username}. Reason: {cancel_reason}'
+            old_values={'status': 'posted', 'journal_entry_status': 'posted'},
+            new_values={'status': 'cancelled', 'journal_entry_status': 'cancelled',
+                        'cancel_reason': cancel_reason},
+            notes=(f'Cancelled by {current_user.username}. Reason: {cancel_reason}. '
+                   f'{cancel_audit_note(je)}')
         )
-        flash(f'CRV "{crv.crv_number}" cancelled. Reversal JE created.', 'success')
+        flash(f'CRV "{crv.crv_number}" cancelled. {CANCEL_FLASH}', 'success')
     except ValueError as e:
         db.session.rollback()
         flash(str(e), 'error')
@@ -1451,8 +1411,8 @@ def delete(id):
         abort(403)
     crv = _get_crv_or_404(id)
     if crv.status not in ADMIN_DELETABLE_STATUSES:
-        flash(f'A {crv.status} CRV cannot be deleted: its reversal entry is already part '
-              'of the books.', 'error')
+        flash(f'A {crv.status} CRV cannot be deleted: it stays listed in the books under '
+              'its number.', 'error')
         return redirect(url_for('cash_receipts.view', id=id))
     reason = clean_reason(request.form.get('delete_reason'))
     if not reason:
@@ -1514,8 +1474,10 @@ def print_crv(id):
     # cr_print_access (posted_only/draft_and_posted) -- the route must refuse the
     # same way, or a direct GET bypasses a hidden button entirely.
     cr_print_access = AppSettings.get_setting('cr_print_access', 'posted_only')
+    from app.common.cancel_entry import STAMPED_STATUSES
     status_ok = (crv.status == 'posted') if cr_print_access != 'draft_and_posted' \
         else (crv.status not in ('voided', 'cancelled'))
+    status_ok = status_ok or crv.status in STAMPED_STATUSES   # CANC-1: prints stamped
     if not status_ok:
         flash('This receipt is not eligible for printing yet.', 'error')
         return redirect(url_for('cash_receipts.view', id=id))

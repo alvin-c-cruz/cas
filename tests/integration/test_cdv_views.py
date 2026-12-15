@@ -217,7 +217,9 @@ class TestCDVVoid:
 
 
 class TestCDVCancel:
-    def test_cancel_creates_reversal_and_restores_bill(self, client, db_session, admin_user, main_branch):
+    def test_cancel_takes_entry_out_and_restores_bill(self, client, db_session, admin_user, main_branch):
+        """CANC-M (3 Dec 2026): no reversal JE -- the CDV's own entry is marked cancelled and
+        leaves the books; the bill it paid is open again, as before."""
         login(client)
         ap, wt, cash, exp = setup_accounts(db_session)
         vendor = make_vendor(db_session)
@@ -229,10 +231,8 @@ class TestCDVCancel:
         cdv = CashDisbursementVoucher.query.order_by(CashDisbursementVoucher.id.desc()).first()
         client.post(f'/cash-disbursements/{cdv.id}/post', follow_redirects=True)
 
-        today = ph_now().date().isoformat()
         client.post(f'/cash-disbursements/{cdv.id}/cancel', data={
-            'cancel_reason': 'Paid the wrong vendor — reversing now',
-            'reversal_date': today,
+            'cancel_reason': 'Paid the wrong vendor — cancelling now',
         }, follow_redirects=True)
 
         db_session.refresh(cdv)
@@ -242,12 +242,8 @@ class TestCDVCancel:
         assert bill.amount_paid == Decimal('0.00')
         assert bill.balance == Decimal('5000.00')
 
-        # Reversal JE must exist
-        reversal = JournalEntry.query.filter_by(
-            entry_type='reversal', is_reversing=True
-        ).first()
-        assert reversal is not None
-        assert reversal.status == 'posted'
+        assert JournalEntry.query.filter_by(entry_type='reversal').count() == 0
+        assert db_session.get(JournalEntry, cdv.journal_entry_id).status == 'cancelled'
 
     def test_cancel_audit_log(self, client, db_session, admin_user, main_branch):
         login(client)

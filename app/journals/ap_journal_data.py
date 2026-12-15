@@ -96,7 +96,7 @@ def _group_for(account, ap_account_id, wt_account_id, input_vat_account_ids):
 
 def build_columnar(posted_entries, draft_entries, ap_account_id,
                    wt_account_id, input_vat_account_ids, voided_bills=None,
-                   draft_amounts=False):
+                   draft_amounts=False, cancelled_entries=None):
     """Pivot journal-entry lines into a columnar matrix.
 
     Columns are built only from POSTED entries' accounts, ordered
@@ -105,6 +105,9 @@ def build_columnar(posted_entries, draft_entries, ap_account_id,
     contribute to per-column totals. Draft and voided rows are listed
     with a flag and no amounts, excluded from totals -- except that
     draft_amounts=True (the .xlsx download) pivots drafts like posted rows.
+    cancelled_entries are the JEs of bills cancelled since 3 Dec 2026 (CANC-M:
+    status 'cancelled', out of the books): listed under their number, is_cancelled,
+    with no amounts and outside the totals.
 
     Returns dict: columns, rows, totals, grand_total, balanced.
     """
@@ -126,14 +129,21 @@ def build_columnar(posted_entries, draft_entries, ap_account_id,
         return cells
 
     for je in posted_entries:
-        rows.append({'entry': je, 'cells': pivot(je), 'is_draft': False, 'is_voided': False})
+        rows.append({'entry': je, 'cells': pivot(je), 'is_draft': False, 'is_voided': False,
+                     'is_cancelled': False})
 
     for je in draft_entries:
         cells = pivot(je) if draft_amounts else {}
-        rows.append({'entry': je, 'cells': cells, 'is_draft': True, 'is_voided': False})
+        rows.append({'entry': je, 'cells': cells, 'is_draft': True, 'is_voided': False,
+                     'is_cancelled': False})
+
+    for je in cancelled_entries or ():
+        rows.append({'entry': je, 'cells': {}, 'is_draft': False, 'is_voided': False,
+                     'is_cancelled': True, 'out_of_books': True})
 
     for ap in voided_bills:
-        rows.append({'ap': ap, 'entry': None, 'cells': {}, 'is_draft': False, 'is_voided': True})
+        rows.append({'ap': ap, 'entry': None, 'cells': {}, 'is_draft': False, 'is_voided': True,
+                     'is_cancelled': False})
 
     ordered = sorted(
         accounts_by_id.values(),
@@ -189,8 +199,11 @@ def build_ap_journal_xlsx(columns, rows, date_from, date_to, company_name,
                                     b.vendor_name, '[VOIDED] ' + (b.notes or '')], {}, [posted_flag(False)]))
             continue
         no, invoice, vendor, particulars = identity(r['entry'])
+        if r.get('is_cancelled'):
+            particulars = '[CANCELLED] ' + (particulars or '')
         out.append(journal_row([text_date(r['entry'].entry_date), no, invoice, vendor, particulars],
-                               r['cells'], [posted_flag(not r['is_draft'])]))
+                               r['cells'],
+                               [posted_flag(not r['is_draft'] and not r.get('out_of_books'))]))
     return build_legacy_journal_xlsx(
         'APJ', 'Accounts Payable Journal', ('Date', 'No.', 'Invoice Number', 'Vendor', 'Particulars'),
         order_account_columns(columns, first_ids=ap_account_ids), [('Total', out)],

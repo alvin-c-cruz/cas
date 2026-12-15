@@ -78,16 +78,12 @@
 <div id="cancelModal" style="display:none; position:fixed; inset:0; background:var(--backdrop); z-index:1000; align-items:center; justify-content:center;">
     <div style="background:var(--card); border-radius:8px; padding:32px; max-width:480px; width:90%;">
         <h3 style="margin:0 0 12px 0;">Cancel this Sales Invoice?</h3>
-        <p style="color:var(--text-2); margin-bottom:20px;">Cancelling <strong>{{ invoice.invoice_number }}</strong> will create a reversal journal entry. This cannot be undone.</p>
+        <p style="color:var(--text-2); margin-bottom:20px;">Cancelling <strong>{{ invoice.invoice_number }}</strong> takes its entry out of the books in {{ invoice.invoice_date.strftime('%B %Y') if invoice.invoice_date else 'its month' }} (no reversal entry). It stays listed in the journal as CANCELLED. This cannot be undone.</p>
         <form method="POST" action="{{ url_for('sales_invoices.cancel', id=invoice.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <div style="margin-bottom:16px;">
+            <div style="margin-bottom:24px;">
                 <label style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Reason <span style="color:var(--red);">*</span></label>
                 <textarea name="cancel_reason" rows="3" class="form-control" placeholder="Minimum 10 characters" required minlength="10" style="width:100%; resize:vertical;"></textarea>
-            </div>
-            <div style="margin-bottom:24px;">
-                <label style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Reversal Date <span style="color:var(--red);">*</span></label>
-                <input type="date" name="reversal_date" class="form-control" value="{{ now.strftime('%Y-%m-%d') }}" required style="width:100%;">
             </div>
             <div style="display:flex; gap:12px; justify-content:flex-end;">
                 <button type="button" class="btn btn-secondary" onclick="document.getElementById('cancelModal').style.display='none'">Keep Invoice</button>
@@ -136,9 +132,11 @@
         </div>
         <div class="card-header-actions">
             {# Print access — 'hidden' print form suppresses the button entirely #}
+            {#- A cancelled or voided invoice prints again, stamped (CANC-1, "PRINT-1 A"). -#}
             {% if sv_print_form != 'hidden'
                and ((sv_print_access == 'posted_only' and invoice.status in ('posted', 'partially_paid', 'paid'))
-               or (sv_print_access == 'draft_and_posted' and invoice.status not in ('voided', 'cancelled'))) %}
+               or (sv_print_access == 'draft_and_posted' and invoice.status not in ('voided', 'cancelled'))
+               or invoice.status in ('cancelled', 'voided')) %}
             <a href="{{ url_for('sales_invoices.print_invoice', id=invoice.id) }}"
                target="_blank"
                rel="noopener noreferrer"

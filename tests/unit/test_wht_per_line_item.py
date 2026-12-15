@@ -208,26 +208,29 @@ class TestAccountsPayableWhtIntegration:
         d = bill.to_dict()
         assert 'withholding_tax_rate' not in d
 
-    def test_void_je_uses_summed_wt_amount(self, db_session, admin_user, main_branch,
-                                            test_vendor_with_wht, gl_accounts_wht, wht_codes):
-        """The reversal mirrors the stored JE, so it must debit the WT payable
-        account by the summed per-line WT amount (700) and balance."""
+    def test_cancelled_je_keeps_summed_wt_amount(self, db_session, admin_user, main_branch,
+                                                 test_vendor_with_wht, gl_accounts_wht, wht_codes):
+        """CANC-M (3 Dec 2026): a cancel makes no reversal; the bill's own entry is kept as
+        booked, marked cancelled, so it still credits the WT payable account by the summed
+        per-line WT amount (700) and balances."""
         bill = self._make_ap(db_session, admin_user, main_branch,
                                test_vendor_with_wht, gl_accounts_wht, wht_codes)
         bill.status = 'posted'
         db_session.flush()
-        from app.accounts_payable.views import _post_ap_je, _create_reversal_je
+        from app.accounts_payable.views import _post_ap_je
+        from app.common.cancel_entry import take_entry_out_of_books
 
         source_je = _post_ap_je(bill, admin_user.id)
         bill.journal_entry_id = source_je.id
         db_session.commit()
 
-        je = _create_reversal_je(bill, date.today(), admin_user.id, label='Cancel')
+        je = take_entry_out_of_books(bill.journal_entry, bill.ap_number)
+        assert je.status == 'cancelled'
         total_debit = sum(l.debit_amount for l in je.lines)
         total_credit = sum(l.credit_amount for l in je.lines)
         assert total_debit == total_credit  # JE must balance
         assert bill.withholding_tax_amount == Decimal('700.00')
         wt_account_id = gl_accounts_wht['20301'].id
-        wt_debit = sum(l.debit_amount for l in je.lines
-                       if l.account_id == wt_account_id)
-        assert wt_debit == Decimal('700.00')
+        wt_credit = sum(l.credit_amount for l in je.lines
+                        if l.account_id == wt_account_id)
+        assert wt_credit == Decimal('700.00')

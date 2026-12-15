@@ -98,6 +98,7 @@
 {% include '_pp_print_shift.html' %}
 </head>
 <body style="font-family: {{ layout.page.fontFamily }};" data-can-edit="{{ 'true' if can_edit_layout else 'false' }}" data-paper="{{ layout.paper }}">
+{% with doc_status=cdv.status %}{% include '_doc_stamp.html' %}{% endwith %}
 
 {% macro field(key, value, iso='') %}
   {% set f = layout.fields[key] %}

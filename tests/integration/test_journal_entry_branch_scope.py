@@ -97,7 +97,9 @@ class TestJEBranchScoping:
         _login_admin(client)
         _set_branch(client, main_branch.id)
         je = _make_je(db_session, branch_manila.id, admin_user, status='posted')
-        assert client.post(f'/journal-entries/{je.id}/cancel').status_code == 302
+        # A JV cancel needs a reason since CANC-M (3 Dec 2026).
+        assert client.post(f'/journal-entries/{je.id}/cancel',
+                           data={'cancel_reason': 'Wrong branch, cancelling'}).status_code == 302
         db_session.refresh(je)
         assert je.status != 'posted'
         assert je.cancelled_at is not None

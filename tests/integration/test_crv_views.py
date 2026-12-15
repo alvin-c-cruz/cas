@@ -209,7 +209,9 @@ class TestCRVVoid:
 
 class TestCRVCancel:
 
-    def test_cancel_creates_reversal_and_restores_invoice(self, client, db_session, admin_user, main_branch):
+    def test_cancel_takes_entry_out_and_restores_invoice(self, client, db_session, admin_user, main_branch):
+        """CANC-M (3 Dec 2026): no reversal JE -- the receipt's own entry is marked cancelled
+        and leaves the books; the invoice it collected is open again, as before."""
         login(client)
         ar, wt, cash, rev = setup_accounts(db_session)
         customer = make_customer(db_session)
@@ -221,10 +223,8 @@ class TestCRVCancel:
         crv = CashReceiptVoucher.query.order_by(CashReceiptVoucher.id.desc()).first()
         client.post(f'/cash-receipts/{crv.id}/post', follow_redirects=True)
 
-        today = ph_now().date().isoformat()
         client.post(f'/cash-receipts/{crv.id}/cancel', data={
-            'cancel_reason': 'Wrong customer — reversing this receipt now',
-            'reversal_date': today,
+            'cancel_reason': 'Wrong customer — cancelling this receipt now',
         }, follow_redirects=True)
 
         db_session.refresh(crv)
@@ -234,11 +234,8 @@ class TestCRVCancel:
         assert inv.amount_paid == Decimal('0.00')
         assert inv.balance == Decimal('5000.00')
 
-        reversal = JournalEntry.query.filter_by(
-            entry_type='reversal', is_reversing=True
-        ).first()
-        assert reversal is not None
-        assert reversal.status == 'posted'
+        assert JournalEntry.query.filter_by(entry_type='reversal').count() == 0
+        assert db_session.get(JournalEntry, crv.journal_entry_id).status == 'cancelled'
 
     def test_cancel_audit_log(self, client, db_session, admin_user, main_branch):
         login(client)

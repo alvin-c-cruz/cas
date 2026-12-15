@@ -1,0 +1,21 @@
+{#- CANCELLED / VOID stamp across a printed document (CANC-1; owner, 3 Dec 2026: "#3 A").
+    Include it inside <body> with `doc_status` set to the document's status:
+      {% with doc_status=entry.status %}{% include '_doc_stamp.html' %}{% endwith %}
+    A cancelled document prints CANCELLED, a voided one VOID; any other status prints nothing.
+    position: fixed repeats it on every printed page; pointer-events: none keeps the page (and
+    the pre-printed layout designer) usable underneath. It prints in colour where the browser
+    allows, and stays legible in black and white. -#}
+{% set _stamp = {'cancelled': 'CANCELLED', 'voided': 'VOID'}.get(doc_status) %}
+{% if _stamp %}
+<style>
+  .doc-stamp {
+    position: fixed; top: 40%; left: 50%; z-index: 1400; pointer-events: none;
+    transform: translate(-50%, -50%) rotate(-24deg);
+    padding: 6px 28px; border: 6px solid rgba(185, 28, 28, .35); border-radius: 10px;
+    color: rgba(185, 28, 28, .35); font: 700 72px Arial, Helvetica, sans-serif;
+    letter-spacing: 8px; white-space: nowrap;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+</style>
+<div class="doc-stamp" data-doc-stamp="{{ doc_status }}">{{ _stamp }}</div>
+{% endif %}

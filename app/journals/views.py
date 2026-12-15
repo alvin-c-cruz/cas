@@ -122,6 +122,7 @@ def _ap_journal_context(branch_id, draft_amounts=False):
     ).order_by(JournalEntry.entry_date).all()
     posted = [e for e in entries if e.status == 'posted']
     drafts = [e for e in entries if e.status == 'draft']
+    cancelled = [e for e in entries if e.status == 'cancelled']   # CANC-M, out of the books
 
     voided_aps = AccountsPayable.query.filter(
         AccountsPayable.branch_id == branch_id,
@@ -132,7 +133,7 @@ def _ap_journal_context(branch_id, draft_amounts=False):
 
     ap_id, wt_id, vat_ids = _gl_account_ids()
     matrix = build_columnar(posted, drafts, ap_id, wt_id, vat_ids, voided_bills=voided_aps,
-                            draft_amounts=draft_amounts)
+                            draft_amounts=draft_amounts, cancelled_entries=cancelled)
 
     refs = [e.reference for e in entries if e.reference]
     aps = AccountsPayable.query.filter(AccountsPayable.ap_number.in_(refs)).all() if refs else []
@@ -166,6 +167,7 @@ def _cd_journal_context(branch_id, draft_amounts=False):
     ).order_by(JournalEntry.entry_date).all()
     posted = [e for e in entries if e.status == 'posted']
     drafts = [e for e in entries if e.status == 'draft']
+    cancelled = [e for e in entries if e.status == 'cancelled']   # CANC-M, out of the books
 
     refs = [e.reference for e in entries if e.reference]
     cdvs = CashDisbursementVoucher.query.filter(
@@ -185,7 +187,7 @@ def _cd_journal_context(branch_id, draft_amounts=False):
     ap_id, wt_id, vat_ids = _gl_account_ids()
     matrix = build_columnar_cd(posted, drafts, ap_id, wt_id, vat_ids,
                                cancelled_refs=cancelled_refs, draft_amounts=draft_amounts,
-                               voided_cdvs=voided_cdvs)
+                               voided_cdvs=voided_cdvs, cancelled_entries=cancelled)
     return period, matrix, cdv_map
 
 
@@ -226,6 +228,7 @@ def _cr_journal_context(branch_id, draft_amounts=False):
     ).order_by(JournalEntry.entry_date).all()
     posted = [e for e in entries if e.status == 'posted']
     drafts = [e for e in entries if e.status == 'draft']
+    cancelled = [e for e in entries if e.status == 'cancelled']   # CANC-M, out of the books
 
     refs = [e.reference for e in entries if e.reference]
     crvs = CashReceiptVoucher.query.filter(
@@ -245,7 +248,7 @@ def _cr_journal_context(branch_id, draft_amounts=False):
     ar_id, wht_recv_id, vat_ids = _cr_gl_account_ids()
     matrix = build_columnar_cr(posted, drafts, ar_id, wht_recv_id, vat_ids,
                                cancelled_refs=cancelled_refs, draft_amounts=draft_amounts,
-                               voided_crvs=voided_crvs)
+                               voided_crvs=voided_crvs, cancelled_entries=cancelled)
     return period, matrix, crv_map
 
 
@@ -277,6 +280,7 @@ def _si_journal_context(branch_id, draft_amounts=False):
     ).order_by(JournalEntry.entry_date).all()
     posted = [e for e in entries if e.status == 'posted']
     drafts = [e for e in entries if e.status == 'draft']
+    cancelled = [e for e in entries if e.status == 'cancelled']   # CANC-M, out of the books
 
     voided_invoices = SalesInvoice.query.filter(
         SalesInvoice.branch_id == branch_id,
@@ -287,7 +291,8 @@ def _si_journal_context(branch_id, draft_amounts=False):
 
     ar_id, wht_recv_id, vat_ids = _si_gl_account_ids()
     matrix = build_columnar_si(posted, drafts, ar_id, wht_recv_id, vat_ids,
-                               voided_invoices=voided_invoices, draft_amounts=draft_amounts)
+                               voided_invoices=voided_invoices, draft_amounts=draft_amounts,
+                               cancelled_entries=cancelled)
 
     refs = [e.reference for e in entries if e.reference]
     # No branch filter: invoice_number is UNIQUE and refs come from branch-filtered entries.

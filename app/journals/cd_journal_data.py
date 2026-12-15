@@ -35,12 +35,16 @@ def _col_key(account, ap_account_id, wt_account_id, input_vat_account_ids, total
 
 def build_columnar_cd(posted_entries, draft_entries, ap_account_id,
                       wt_account_id, input_vat_account_ids, cancelled_refs=None,
-                      draft_amounts=False, voided_cdvs=None):
+                      draft_amounts=False, voided_cdvs=None, cancelled_entries=None):
     """Pivot disbursement journal-entry lines into a columnar matrix.
 
-    Columns are built only from POSTED entries' accounts. Cancelled CDVs
-    (whose JEs remain posted) are included in totals but flagged is_cancelled=True
-    for visual display (strikethrough + badge). Draft rows carry no amounts unless
+    Columns are built only from POSTED entries' accounts. CDVs cancelled before
+    3 Dec 2026 (whose JEs remain posted, netted by a reversal JE in the GJ) are
+    included in totals but flagged is_cancelled=True for visual display
+    (strikethrough + badge). cancelled_entries are the JEs of CDVs cancelled since
+    (CANC-M: status 'cancelled', out of the books): listed under their number,
+    is_cancelled and out_of_books, with no amounts and outside the totals.
+    Draft rows carry no amounts unless
     draft_amounts=True (the .xlsx download), which pivots them like posted rows.
     Voided CDVs (voided from draft; their JE is deleted) are listed as is_voided
     rows carrying the CDV under 'cdv', with no amounts and outside the totals, as
@@ -78,6 +82,10 @@ def build_columnar_cd(posted_entries, draft_entries, ap_account_id,
         cells = pivot(je) if draft_amounts else {}
         rows.append({'entry': je, 'cells': cells, 'is_draft': True,
                      'is_cancelled': False, 'is_voided': False})
+
+    for je in cancelled_entries or ():
+        rows.append({'entry': je, 'cells': {}, 'is_draft': False,
+                     'is_cancelled': True, 'out_of_books': True, 'is_voided': False})
 
     for cdv in voided_cdvs:
         rows.append({'cdv': cdv, 'entry': None, 'cells': {}, 'is_draft': False,
@@ -141,7 +149,8 @@ def build_cd_journal_xlsx(columns, rows, date_from, date_to, company_name,
         if r['is_cancelled']:
             particulars = '[CANCELLED] ' + (particulars or '')
         out.append(journal_row([text_date(r['entry'].entry_date), no, check_no, vendor, particulars],
-                               r['cells'], [posted_flag(not r['is_draft'])]))
+                               r['cells'],
+                               [posted_flag(not r['is_draft'] and not r.get('out_of_books'))]))
     return build_legacy_journal_xlsx(
         'CDJ', 'Disbursement Journal', ('Date', 'No.', 'Check Number', 'Vendor', 'Particulars'),
         order_account_columns(columns, first_ids=cash_account_ids), [('Total', out)],

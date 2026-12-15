@@ -22,8 +22,8 @@
 .ap-jrnl-meta { padding:8px 20px 0; }
 .ap-jrnl-meta h3 { margin:0; font-size:14px; }
 .ap-jrnl-meta p { margin:2px 0 0; font-size:12px; color:var(--text-2,#64748b); }
-.ap-jrnl-voided td { text-decoration:line-through; background:var(--red-50, #fef2f2); }
-.ap-jrnl-voided-badge { font-size:10px; font-weight:600; color:var(--red-700, #b91c1c);
+.ap-jrnl-voided td, .ap-jrnl-cancelled td { text-decoration:line-through; background:var(--red-50, #fef2f2); }
+.ap-jrnl-voided-badge, .ap-jrnl-cancelled-badge { font-size:10px; font-weight:600; color:var(--red-700, #b91c1c);
     background:var(--red-50, #fef2f2); border:1px solid var(--red-200, #fecaca);
     padding:1px 6px; border-radius:8px; text-transform:uppercase; }
 .ap-jrnl-no-strike { text-decoration:none !important; }
@@ -115,13 +115,14 @@
                 </tr>
                 {% else %}
                 {% set ap = ap_map.get(row.entry.reference) %}
-                <tr>
+                <tr {% if row.is_cancelled %}class="ap-jrnl-cancelled"{% endif %}>
                     <td>{{ row.entry.entry_date.strftime('%b %d, %Y') }}</td>
-                    <td>
+                    <td class="ap-jrnl-no-strike">
                         {% if ap %}
                         <a href="{{ url_for('accounts_payable.view', id=ap.id) }}" style="font-weight:600;">{{ row.entry.reference }}</a>
                         {% else %}{{ row.entry.reference or '&mdash;' }}{% endif %}
                         {% if row.is_draft %}<span class="ap-jrnl-draft-badge">Draft</span>{% endif %}
+                        {% if row.is_cancelled %}<span class="ap-jrnl-cancelled-badge ap-jrnl-no-strike">Cancelled</span>{% endif %}
                     </td>
                     <td>{{ ap.vendor_invoice_number if ap else '' }}</td>
                     <td>{{ ap.vendor_name if ap else '&mdash;' }}</td>

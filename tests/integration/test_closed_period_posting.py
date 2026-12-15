@@ -2,7 +2,8 @@
 
 Covers:
   FIX 1 — SI post into closed period
-  FIX 2 — SI cancel with reversal_date in closed period
+  FIX 2 — SI cancel of an invoice dated in a closed period (CANC-M, 3 Dec 2026: a cancel
+          makes no reversal JE, so the period that must be open is the invoice's own)
   FIX 3 — CRV post into closed period
   FIX 4 — CDV post into closed period
   FIX 5 — JV cancel of an entry dated in a closed period
@@ -145,13 +146,18 @@ class TestSIPostClosedPeriod:
             'Invoice with open-period date should be posted successfully')
 
 
-# ── FIX 2: SI cancel with reversal_date in closed period ─────────────────────
+# ── FIX 2: SI cancel of an invoice dated in a closed period ──────────────────
+#
+# Until CANC-M (3 Dec 2026) a cancel posted a reversal JE on a chosen reversal_date, and that
+# date's period had to be open. Now the invoice's own entry leaves the books in its own month,
+# so the invoice date's period must be open; any reversal_date sent is ignored.
 
 class TestSICancelClosedPeriod:
 
-    def _make_posted_invoice_with_je(self, db_session, branch_id, customer, user):
-        """Create a posted SI with a linked JE (with balanced lines) so the reversal path
-        is reachable and would succeed if not for the period guard."""
+    def _make_posted_invoice_with_je(self, db_session, branch_id, customer, user,
+                                     doc_date=CLOSED_DATE):
+        """Create a posted SI with a linked JE (with balanced lines) so the cancel path is
+        reachable and would succeed if not for the period guard."""
         # Need an account for JE lines
         acct = Account(code='10301', name='AR Control', account_type='Asset',
                        normal_balance='debit', is_active=True)
@@ -160,7 +166,7 @@ class TestSICancelClosedPeriod:
 
         je = JournalEntry(
             entry_number='JE-TEST-CANCEL-0001',
-            entry_date=date(2099, 3, 1),
+            entry_date=doc_date,
             description='Test SI JE',
             entry_type='invoice',
             branch_id=branch_id,
@@ -186,8 +192,8 @@ class TestSICancelClosedPeriod:
         invoice = SalesInvoice(
             branch_id=branch_id,
             invoice_number='SI-CANCEL-0001',
-            invoice_date=date(2099, 3, 1),
-            due_date=date(2099, 3, 31),
+            invoice_date=doc_date,
+            due_date=doc_date,
             customer_id=customer.id,
             customer_name=customer.name,
             notes='',
@@ -206,9 +212,10 @@ class TestSICancelClosedPeriod:
         db_session.commit()
         return invoice
 
-    def test_cancel_blocked_when_reversal_date_in_closed_period(
+    def test_cancel_blocked_when_invoice_date_in_closed_period(
             self, client, db_session, admin_user, main_branch):
-        """SI cancel with reversal_date in a closed period is rejected — stays posted."""
+        """SI dated in a closed period cannot be cancelled -- it stays posted, its entry too,
+        even when an open reversal_date is sent."""
         _login_admin(client)
         _set_branch(client, main_branch.id)
         _close_period(db_session)
@@ -219,33 +226,35 @@ class TestSICancelClosedPeriod:
 
         resp = client.post(f'/sales-invoices/{invoice.id}/cancel', data={
             'cancel_reason': 'Valid reason that is long enough',
-            'reversal_date': CLOSED_DATE.isoformat(),
+            'reversal_date': date(2099, 6, 1).isoformat(),
         }, follow_redirects=False)
         assert resp.status_code == 302
 
         db_session.refresh(invoice)
         assert invoice.status == 'posted', (
-            'Invoice should remain posted when reversal_date is in a closed period')
+            'Invoice should remain posted when its own month is closed')
+        assert invoice.journal_entry.status == 'posted'
 
-    def test_cancel_no_reversal_je_when_closed_period(
+    def test_cancel_allowed_when_invoice_date_open_even_with_closed_reversal_date(
             self, client, db_session, admin_user, main_branch):
-        """No reversal JE is created when cancel is blocked by a closed period."""
+        """The reversal_date is no longer read: an invoice in an open month cancels, and no
+        journal entry is created."""
         _login_admin(client)
         _set_branch(client, main_branch.id)
         _close_period(db_session)
 
         customer = _make_customer(db_session)
         invoice = self._make_posted_invoice_with_je(
-            db_session, main_branch.id, customer, admin_user)
+            db_session, main_branch.id, customer, admin_user, doc_date=date(2099, 3, 1))
 
         je_count_before = JournalEntry.query.count()
         client.post(f'/sales-invoices/{invoice.id}/cancel', data={
             'cancel_reason': 'Valid reason that is long enough',
             'reversal_date': CLOSED_DATE.isoformat(),
         })
-        je_count_after = JournalEntry.query.count()
-        assert je_count_after == je_count_before, (
-            'No reversal JE should be created when cancel is blocked by closed period')
+        db_session.refresh(invoice)
+        assert invoice.status == 'cancelled'
+        assert JournalEntry.query.count() == je_count_before, 'no reversal JE (CANC-M)'
 
 
 # ── FIX 3: CRV post into closed period ───────────────────────────────────────
@@ -381,7 +390,9 @@ class TestJVCancelClosedPeriod:
 
         je = self._make_posted_je(db_session, main_branch.id, admin_user, CLOSED_DATE)
 
-        resp = client.post(f'/journal-entries/{je.id}/cancel', follow_redirects=False)
+        resp = client.post(f'/journal-entries/{je.id}/cancel',
+                           data={'cancel_reason': 'Valid reason that is long enough'},
+                           follow_redirects=False)
         assert resp.status_code == 302
 
         db_session.refresh(je)
@@ -399,7 +410,9 @@ class TestJVCancelClosedPeriod:
         je = self._make_posted_je(db_session, main_branch.id, admin_user,
                                   date(2099, 6, 1))
 
-        client.post(f'/journal-entries/{je.id}/cancel', follow_redirects=False)
+        client.post(f'/journal-entries/{je.id}/cancel',
+                    data={'cancel_reason': 'Valid reason that is long enough'},
+                    follow_redirects=False)
 
         db_session.refresh(je)
         assert je.status == 'cancelled'
@@ -548,25 +561,21 @@ class TestJVPostClosedPeriod:
         assert je.status == 'posted'
 
 
-# ── FIX 7/8: cancel with a reversal_date in a closed period (AP / CDV / CRV) ──
+# ── FIX 7/8: cancel of an AP / CDV / CRV dated in a closed period ─────────────
 #
-# SI/AP/CDV/CRV cancel leaves the original JE posted and books a NEW reversing JE
-# dated `reversal_date` -- so that date's period must be open. SI validated it; AP,
-# CDV and CRV parsed the date and validated nothing, so a reversal could post GL
-# into a closed period. The document itself is dated in an OPEN period here (2099),
-# so the reversal_date guard is the only thing under test.
-#
-# JV cancel is deliberately NOT in this set: it posts no reversal JE (it flips the
-# entry itself to cancelled, removing GL from the ORIGINAL period), so it validates
-# entry_date, not a reversal_date. See TestJVCancelClosedPeriod (FIX 5).
+# Until CANC-M (3 Dec 2026) SI/AP/CDV/CRV cancel left the original JE posted and booked a
+# NEW reversing JE dated `reversal_date`, so that date's period had to be open. Since CANC-M
+# a cancel makes no reversal: the document's own entry leaves the books in its own month, as
+# a JV cancel always did (FIX 5). So the DOCUMENT's month must be open; reversal_date is no
+# longer read.
 
-def _posted_doc_je(db_session, branch_id, user, code='10310'):
+def _posted_doc_je(db_session, branch_id, user, code='10310', doc_date=CLOSED_DATE):
     acct = Account(code=code, name='Cancel JE Acct', account_type='Asset',
                    normal_balance='debit', is_active=True)
     db_session.add(acct)
     db_session.flush()
     je = JournalEntry(
-        entry_number='JE-CX-' + code, entry_date=date(2099, 3, 1),
+        entry_number='JE-CX-' + code, entry_date=doc_date,
         description='Doc JE', entry_type='adjustment', branch_id=branch_id,
         created_by_id=user.id, status='posted', is_balanced=True,
         total_debit=Decimal('1000.00'), total_credit=Decimal('1000.00'))
@@ -584,12 +593,12 @@ def _posted_doc_je(db_session, branch_id, user, code='10310'):
 
 class TestAPCancelClosedPeriod:
 
-    def _posted_ap(self, db_session, branch_id, vendor, user):
+    def _posted_ap(self, db_session, branch_id, vendor, user, doc_date=CLOSED_DATE):
         from app.accounts_payable.models import AccountsPayable
-        je = _posted_doc_je(db_session, branch_id, user, code='10311')
+        je = _posted_doc_je(db_session, branch_id, user, code='10311', doc_date=doc_date)
         ap = AccountsPayable(
-            branch_id=branch_id, ap_number='AP-CX-0001', ap_date=date(2099, 3, 1),
-            due_date=date(2099, 3, 31), payee_type='vendor', payee_id=vendor.id,
+            branch_id=branch_id, ap_number='AP-CX-0001', ap_date=doc_date,
+            due_date=doc_date, payee_type='vendor', payee_id=vendor.id,
             vendor_id=vendor.id, vendor_name=vendor.name, status='posted',
             subtotal=Decimal('1000.00'), vat_amount=Decimal('0.00'),
             total_before_wt=Decimal('1000.00'), withholding_tax_amount=Decimal('0.00'),
@@ -599,7 +608,7 @@ class TestAPCancelClosedPeriod:
         db_session.commit()
         return ap
 
-    def test_cancel_blocked_when_reversal_date_in_closed_period(
+    def test_cancel_blocked_when_ap_date_in_closed_period(
             self, client, db_session, admin_user, main_branch):
         from app.vendors.models import Vendor
         _login_admin(client)
@@ -613,15 +622,16 @@ class TestAPCancelClosedPeriod:
         before = JournalEntry.query.count()
         resp = client.post(f'/accounts-payable/{ap.id}/cancel', data={
             'cancel_reason': 'Valid reason that is long enough',
-            'reversal_date': CLOSED_DATE.isoformat(),
+            'reversal_date': date(2099, 6, 1).isoformat(),
         }, follow_redirects=False)
         assert resp.status_code == 302
 
         db_session.refresh(ap)
         assert ap.status == 'posted'
-        assert JournalEntry.query.count() == before, 'no reversal JE may be created'
+        assert ap.journal_entry.status == 'posted'
+        assert JournalEntry.query.count() == before, 'no journal entry may be created'
 
-    def test_cancel_allowed_when_reversal_date_open(
+    def test_cancel_allowed_when_ap_date_open(
             self, client, db_session, admin_user, main_branch):
         from app.vendors.models import Vendor
         _login_admin(client)
@@ -630,14 +640,15 @@ class TestAPCancelClosedPeriod:
         v = Vendor(code='VCX2', name='Vendor CX2', is_active=True)
         db_session.add(v)
         db_session.commit()
-        ap = self._posted_ap(db_session, main_branch.id, v, admin_user)
+        ap = self._posted_ap(db_session, main_branch.id, v, admin_user,
+                             doc_date=date(2099, 3, 1))
 
         client.post(f'/accounts-payable/{ap.id}/cancel', data={
             'cancel_reason': 'Valid reason that is long enough',
-            'reversal_date': date(2099, 6, 1).isoformat(),
         }, follow_redirects=True)
         db_session.refresh(ap)
         assert ap.status == 'cancelled'
+        assert ap.journal_entry.status == 'cancelled'
 
 
 class TestCDVCancelClosedPeriod:
@@ -646,7 +657,7 @@ class TestCDVCancelClosedPeriod:
         from app.cash_disbursements.models import CashDisbursementVoucher
         je = _posted_doc_je(db_session, branch_id, user, code='10312')
         cdv = CashDisbursementVoucher(
-            branch_id=branch_id, cdv_number='CD-CX-0001', cdv_date=date(2099, 3, 1),
+            branch_id=branch_id, cdv_number='CD-CX-0001', cdv_date=CLOSED_DATE,
             vendor_id=vendor.id, vendor_name=vendor.name, payment_method='cash',
             cash_account_id=cash.id, status='posted',
             total_ap_applied=Decimal('0.00'), total_expense=Decimal('1000.00'),
@@ -656,7 +667,7 @@ class TestCDVCancelClosedPeriod:
         db_session.commit()
         return cdv
 
-    def test_cancel_blocked_when_reversal_date_in_closed_period(
+    def test_cancel_blocked_when_cdv_date_in_closed_period(
             self, client, db_session, admin_user, main_branch):
         from app.vendors.models import Vendor
         _login_admin(client)
@@ -671,12 +682,13 @@ class TestCDVCancelClosedPeriod:
         before = JournalEntry.query.count()
         resp = client.post(f'/cash-disbursements/{cdv.id}/cancel', data={
             'cancel_reason': 'Valid reason that is long enough',
-            'reversal_date': CLOSED_DATE.isoformat(),
+            'reversal_date': date(2099, 6, 1).isoformat(),
         }, follow_redirects=False)
         assert resp.status_code == 302
 
         db_session.refresh(cdv)
         assert cdv.status == 'posted'
+        assert cdv.journal_entry.status == 'posted'
         assert JournalEntry.query.count() == before
 
 
@@ -684,7 +696,7 @@ class TestCRVCancelClosedPeriod:
 
     def _posted_crv(self, db_session, branch_id, customer, cash, user):
         crv = CashReceiptVoucher(
-            branch_id=branch_id, crv_number='CR-CX-0001', crv_date=date(2099, 3, 1),
+            branch_id=branch_id, crv_number='CR-CX-0001', crv_date=CLOSED_DATE,
             customer_id=customer.id, customer_name=customer.name, payment_method='cash',
             cash_account_id=cash.id, status='posted',
             total_ar_applied=Decimal('0.00'), total_revenue=Decimal('1000.00'),
@@ -695,7 +707,7 @@ class TestCRVCancelClosedPeriod:
         db_session.commit()
         return crv
 
-    def test_cancel_blocked_when_reversal_date_in_closed_period(
+    def test_cancel_blocked_when_crv_date_in_closed_period(
             self, client, db_session, admin_user, main_branch):
         _login_admin(client)
         _set_branch(client, main_branch.id)
@@ -707,10 +719,11 @@ class TestCRVCancelClosedPeriod:
         before = JournalEntry.query.count()
         resp = client.post(f'/cash-receipts/{crv.id}/cancel', data={
             'cancel_reason': 'Valid reason that is long enough',
-            'reversal_date': CLOSED_DATE.isoformat(),
+            'reversal_date': date(2099, 6, 1).isoformat(),
         }, follow_redirects=False)
         assert resp.status_code == 302
 
         db_session.refresh(crv)
         assert crv.status == 'posted'
+        assert crv.journal_entry.status == 'posted'
         assert JournalEntry.query.count() == before

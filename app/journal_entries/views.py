@@ -77,17 +77,41 @@ def _pointers_to_entries():
     return out
 
 
-def _owner_of(entry):
-    """Why this entry is not a voucher made on the JV form, or None. Such an entry is
-    changed through the document it belongs to, never by the JV override."""
-    if entry.source_ref:
-        return 'was imported from the legacy books'
+def _document_owner_of(entry):
+    """Why this entry belongs to another document, or None: a document's own entry, or
+    either half of a reversal. Such an entry is changed or cancelled through that document,
+    never from the JV page."""
     if entry.reversed_entry_id or entry.reversed_by_id:
         return 'is part of a reversal; change it through the document it reverses'
     for table, column in _pointers_to_entries():
         if db.session.execute(db.select(column).where(column == entry.id).limit(1)).first():
             return f'belongs to a document ({table.name}); change it through that document'
     return None
+
+
+def _owner_of(entry):
+    """Why this entry is not a voucher made on the JV form, or None. Such an entry is
+    changed through the document it belongs to, never by the JV override."""
+    if entry.source_ref:
+        return 'was imported from the legacy books'
+    return _document_owner_of(entry)
+
+
+def _cancel_reason_of(entry):
+    """The reason typed when this voucher was cancelled, from its cancel audit row (CANC-M,
+    3 Dec 2026). None for a voucher cancelled before reasons were asked for."""
+    if entry.status != 'cancelled':
+        return None
+    import json
+    from app.audit.models import AuditLog
+    row = (AuditLog.query.filter_by(module='journal_entry', action='cancel', record_id=entry.id)
+           .order_by(AuditLog.id.desc()).first())
+    if row is None or not row.new_values:
+        return None
+    try:
+        return (json.loads(row.new_values) or {}).get('cancel_reason')
+    except (TypeError, ValueError):
+        return None
 
 
 def _admin_override_refusal(entry):
@@ -333,9 +357,14 @@ def view(id):
     # Edit (admin) / Delete on a posted voucher of its own (owner, 6 Oct 2026; bug report #6).
     admin_override = (entry.status == 'posted' and is_override_user(current_user)
                       and _owner_of(entry) is None)
+    # CANC-M: a document's own entry (or a reversal) is cancelled through its document only.
+    may_cancel_here = (entry.status not in ('cancelled', 'reversed')
+                       and _document_owner_of(entry) is None)
     return render_template('journal_entries/detail.html', entry=entry,
                            jv_print_form=AppSettings.get_setting('jv_print_form', 'current'),
-                           fixed_asset_tags=fixed_asset_tags, admin_override=admin_override)
+                           fixed_asset_tags=fixed_asset_tags, admin_override=admin_override,
+                           may_cancel_here=may_cancel_here,
+                           cancel_reason=_cancel_reason_of(entry))
 
 
 @journal_entries_bp.route('/journal-entries/<int:id>/edit', methods=['GET', 'POST'])
@@ -562,11 +591,24 @@ def post(id):
 @login_required
 @accountant_or_admin_required
 def cancel(id):
-    """Cancel journal entry."""
+    """Cancel a journal voucher: it leaves the books, no reversal entry (CANC-M, owner 2 Dec
+    2026, which takes in CANC-3). A reason of 10+ characters is required and kept in the
+    audit row; the voucher's own month must be open; a document's own entry, either half of
+    a reversal, a bank-cleared line or a fixed-asset tag refuses."""
     entry = _get_entry_or_404(id)
 
     if entry.status == 'cancelled':
         flash('Journal entry is already cancelled.', 'error')
+        return redirect(url_for('journal_entries.view', id=id))
+
+    cancel_reason = request.form.get('cancel_reason', '').strip()
+    if len(cancel_reason) < 10:
+        flash('Cancellation reason must be at least 10 characters.', 'error')
+        return redirect(url_for('journal_entries.view', id=id))
+
+    owner = _document_owner_of(entry)
+    if owner:
+        flash(f'Cannot cancel {entry.display_number}: this entry {owner}.', 'error')
         return redirect(url_for('journal_entries.view', id=id))
 
     from app.fixed_assets.services import get_tags_for_document
@@ -577,14 +619,17 @@ def cancel(id):
              f'first if you need to reverse this entry.', 'error')
         return redirect(url_for('journal_entries.view', id=id))
 
-    # `create` guards its date; `cancel` never did. Cancelling is the ONLY in-app
-    # mutation a posted voucher has -- there is no journal-entry edit route -- so
-    # without this an accountant could soft-void a historical entry in a period the
-    # books were already closed on. Matters most for replayed legacy books.
-    if not validate_transaction_date_with_flash(entry.entry_date, 'journal entry'):
+    # Own month only, and not when a line is cleared in a bank reconciliation -- the same
+    # rule as a document's cancel. Matters most for replayed legacy books, where cancel is
+    # the only in-app change a posted voucher has.
+    from app.common.cancel_entry import cancel_refusal
+    refusal = cancel_refusal(entry, entry.entry_date, 'JV', entry.display_number)
+    if refusal:
+        flash(refusal, 'error')
         return redirect(url_for('journal_entries.view', id=id))
 
     try:
+        old_status = entry.status
         entry.status = 'cancelled'
         entry.cancelled_at = ph_now()
         db.session.commit()
@@ -594,10 +639,15 @@ def cancel(id):
             action='cancel',
             record_id=entry.id,
             record_identifier=f'{entry.entry_number} - {entry.description}',
-            notes=f'Journal entry cancelled by {current_user.username}'
+            old_values={'status': old_status},
+            new_values={'status': 'cancelled', 'cancel_reason': cancel_reason},
+            notes=(f'Journal entry cancelled by {current_user.username}. Reason: '
+                   f'{cancel_reason}. No reversal entry: out of the books, kept as cancelled '
+                   f'({entry.total_debit or 0:,.2f}).')
         )
 
-        flash(f'Journal Entry "{entry.entry_number}" cancelled.', 'warning')
+        flash(f'Journal Entry "{entry.display_number}" cancelled. It is out of the books; '
+              'no reversal entry was made.', 'warning')
     except Exception as e:
         from flask import current_app
         from app.errors.utils import log_exception

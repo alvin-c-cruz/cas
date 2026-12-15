@@ -30,7 +30,7 @@ from app.utils.line_mode import validate_line_mode
 from app.utils.cache_helpers import get_active_units, get_active_products
 from app.settings import AppSettings
 from app.periods.utils import validate_transaction_date_with_flash
-from app.journal_entries.utils import generate_entry_number, generate_jv_number
+from app.journal_entries.utils import generate_entry_number
 from app.posting.buckets import group_tax_buckets, reconcile_buckets_to_total
 from app.utils.branch_scope import require_same_branch
 from datetime import date, timedelta
@@ -1017,9 +1017,11 @@ def print_ap(id):
     # apv_print_access (posted_only/draft_and_posted) -- the route must refuse the
     # same way, or a direct GET bypasses a hidden button entirely.
     apv_print_access = AppSettings.get_setting('apv_print_access', 'posted_only')
+    from app.common.cancel_entry import STAMPED_STATUSES
     status_ok = (ap.status in ('posted', 'partially_paid', 'paid')) \
         if apv_print_access != 'draft_and_posted' \
         else (ap.status not in ('voided', 'cancelled'))
+    status_ok = status_ok or ap.status in STAMPED_STATUSES   # CANC-1: prints stamped
     if not status_ok:
         flash('This AP voucher is not eligible for printing yet.', 'error')
         return redirect(url_for('accounts_payable.view', id=id))
@@ -1416,7 +1418,7 @@ def post(id):
 @login_required
 @accountant_or_admin_required
 def cancel(id):
-    """Cancel a posted purchase bill and create a reversal journal entry."""
+    """Cancel a posted purchase bill. Its own entry leaves the books; no reversal JE (CANC-M)."""
     from app.errors.utils import log_exception
     ap = _get_ap_or_404(id)
 
@@ -1441,18 +1443,17 @@ def cancel(id):
         flash('Cancellation reason must be at least 10 characters.', 'error')
         return redirect(url_for('accounts_payable.view', id=id))
 
-    reversal_date_str = request.form.get('reversal_date', '')
-    try:
-        reversal_date = date.fromisoformat(reversal_date_str)
-    except ValueError:
-        flash('Invalid reversal date.', 'error')
-        return redirect(url_for('accounts_payable.view', id=id))
-    # The reversal JE posts on reversal_date, so that period must be open.
-    if not validate_transaction_date_with_flash(reversal_date, 'Reversal'):
+    # CANC-M (owner, 2 Dec 2026): no reversal JE and no reversal date -- the bill's own
+    # entry leaves the books in its own month, which must be open.
+    from app.common.cancel_entry import (CANCEL_FLASH, cancel_audit_note, cancel_refusal,
+                                         take_entry_out_of_books)
+    refusal = cancel_refusal(ap.journal_entry, ap.ap_date, 'AP Voucher', ap.ap_number)
+    if refusal:
+        flash(refusal, 'error')
         return redirect(url_for('accounts_payable.view', id=id))
 
     try:
-        _create_reversal_je(ap, reversal_date, current_user.id, label='Cancel')
+        je = take_entry_out_of_books(ap.journal_entry, ap.ap_number)
 
         ap.status = 'cancelled'
         ap.cancelled_at = ph_now()
@@ -1466,10 +1467,14 @@ def cancel(id):
             action='cancel',
             record_id=ap.id,
             record_identifier=f'{ap.ap_number} - {ap.vendor_name}',
-            notes=f'Cancelled by {current_user.username}. Reason: {cancel_reason}'
+            old_values={'status': 'posted', 'journal_entry_status': 'posted'},
+            new_values={'status': 'cancelled', 'journal_entry_status': 'cancelled',
+                        'cancel_reason': cancel_reason},
+            notes=(f'Cancelled by {current_user.username}. Reason: {cancel_reason}. '
+                   f'{cancel_audit_note(je)}')
         )
 
-        flash(f'AP Voucher "{ap.ap_number}" cancelled. Reversal journal entry created.', 'success')
+        flash(f'AP Voucher "{ap.ap_number}" cancelled. {CANCEL_FLASH}', 'success')
     except ValueError as e:
         db.session.rollback()
         flash(str(e), 'error')
@@ -1652,71 +1657,6 @@ def _post_ap_je(ap, user_id):
             f"(debit={je.total_debit}, credit={je.total_credit}). "
             "Ensure every line item has an expense account assigned."
         )
-    return je
-
-
-def _create_reversal_je(ap, reversal_date, user_id, label='Cancel'):
-    """Mirror the bill's stored JE with debits and credits swapped.
-
-    Reverses exactly what was booked — per-category input VAT buckets,
-    overrides, residual absorption and all (B-014). Raises ValueError if the
-    bill has no stored journal entry to reverse.
-
-    ``label`` prefixes each reversal line's description and forms the first
-    six characters of the reference.
-
-    Callers must pass a source JE (via ``ap.journal_entry``) that is not
-    itself a reversal.
-    """
-    from app.journal_entries.models import JournalEntry, JournalEntryLine
-
-    source_je = ap.journal_entry
-    if source_je is None:
-        raise ValueError(
-            f'Bill {ap.ap_number} has no stored journal entry to reverse. '
-            f'Cannot {label.lower()}.')
-
-    entry_number = generate_jv_number(ap.branch_id)  # reversal is a General Journal entry
-    je = JournalEntry(
-        entry_number=entry_number,
-        entry_date=reversal_date,
-        description=f'Purchase Bill {label} — {ap.ap_number} (reversal)',
-        reference=f'{label.upper()[:6]}-{ap.ap_number}',
-        entry_type='reversal',
-        is_reversing=True,
-        reversed_entry_id=source_je.id,
-        branch_id=ap.branch_id,
-        created_by_id=user_id,
-        status='posted',
-        posted_by_id=user_id,
-        posted_at=ph_now(),
-        is_balanced=False,
-        total_debit=Decimal('0.00'),
-        total_credit=Decimal('0.00')
-    )
-    db.session.add(je)
-    db.session.flush()
-
-    for i, src in enumerate(source_je.lines.all(), start=1):
-        db.session.add(JournalEntryLine(
-            entry_id=je.id, line_number=i,
-            account_id=src.account_id,
-            description=f'{label}: {src.description}' if src.description else label,
-            debit_amount=src.credit_amount,
-            credit_amount=src.debit_amount,
-        ))
-    db.session.flush()
-
-    je.calculate_totals()
-    if not je.is_balanced:
-        raise ValueError(
-            f'Reversal JE is not balanced '
-            f'(debit={je.total_debit}, credit={je.total_credit}).')
-
-    # Link the source JE to its reversal. The source deliberately stays
-    # 'posted' so the GL nets to zero (original + reversal both in the books).
-    source_je.reversed_by_id = je.id
-
     return je
 
 

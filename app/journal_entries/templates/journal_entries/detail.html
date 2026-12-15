@@ -28,6 +28,26 @@
 </div>
 {% endif %}
 
+{% if may_cancel_here and may_manage %}
+<div id="cancelModal" style="display:none;position:fixed;inset:0;background:var(--backdrop);z-index:1000;align-items:center;justify-content:center;">
+  <div style="background:var(--card);border-radius:8px;padding:32px;max-width:480px;width:90%;">
+    <h3 style="margin:0 0 12px 0;">Cancel this journal entry?</h3>
+    <p style="color:var(--text-2);margin-bottom:20px;">Cancelling <strong>{{ entry.display_number }}</strong> takes it out of the books in {{ entry.entry_date.strftime('%B %Y') if entry.entry_date else 'its month' }} (no reversal entry). It stays on file as CANCELLED. This cannot be undone.</p>
+    <form method="POST" action="{{ url_for('journal_entries.cancel', id=entry.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div style="margin-bottom:24px;">
+        <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Reason <span style="color:var(--red);">*</span></label>
+        <textarea name="cancel_reason" rows="3" class="form-control" placeholder="Minimum 10 characters" required minlength="10" style="width:100%;resize:vertical;"></textarea>
+      </div>
+      <div style="display:flex;gap:12px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('cancelModal').style.display='none'">Keep entry</button>
+        <button type="submit" class="btn btn-danger">Cancel entry</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 <div class="card">
     <div class="card-header">
         <div class="card-header-actions">
@@ -48,13 +68,10 @@
                     title="Administrator: delete this entry">Delete</button>
             {% endif %}
 
-            {% if entry.status != 'cancelled' and entry.status != 'reversed' and may_manage %}
-            <form method="POST" action="{{ url_for('journal_entries.cancel', id=entry.id) }}" style="display: inline;" data-confirm="Cancel this journal entry?">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                <button type="submit" class="btn btn-danger">
-                    ❌ Cancel
-                </button>
-            </form>
+            {% if may_cancel_here and may_manage %}
+            <button type="button" class="btn btn-danger" onclick="document.getElementById('cancelModal').style.display='flex'">
+                ❌ Cancel
+            </button>
             {% endif %}
 
             {% if jv_print_form != 'hidden' %}
@@ -204,6 +221,7 @@
                 <div style="background: var(--bg); padding: 12px; border-radius: 6px;">
                     <p style="margin: 0 0 4px 0; font-size: 12px; color: var(--text-2);">Cancelled On</p>
                     <p style="margin: 0; font-weight: 600;">{{ entry.cancelled_at.strftime('%b %d, %Y at %I:%M %p') }}</p>
+                    {% if cancel_reason %}<p style="margin: 4px 0 0 0; font-size: 12px; color: var(--text-2);">Reason: <em>{{ cancel_reason }}</em></p>{% endif %}
                 </div>
                 {% endif %}
             </div>

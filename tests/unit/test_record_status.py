@@ -174,57 +174,38 @@ def test_sales_invoice_has_sent_and_void_fields(db_session, posted_invoice):
     assert posted_invoice.voided_at is None
 
 
-# ── Bill cancel/reversal JE tests ────────────────────────────────────────────
+# ── Bill cancel: its own entry leaves the books (CANC-M, 3 Dec 2026) ─────────
+# The reversal-JE helpers these tests used to exercise are gone: a cancel makes no
+# reversal entry; the document's own entry is marked cancelled, lines kept.
 
-def test_create_bill_void_je_balanced(app, db_session, posted_bill, admin_user, gl_accounts):
-    """Reversal JE must have total_debit == total_credit."""
-    from app.accounts_payable.views import _create_reversal_je as _create_bill_void_je
-    je = _create_bill_void_je(posted_bill, date.today(), admin_user.id, label='Cancel')
+def test_cancel_takes_bill_entry_out_of_books(app, db_session, posted_bill, admin_user, gl_accounts):
+    from app.common.cancel_entry import take_entry_out_of_books
+    from app.journal_entries.models import JournalEntry
+    before = JournalEntry.query.count()
+    je = posted_bill.journal_entry
+    lines_before = [(l.account_id, l.debit_amount, l.credit_amount) for l in je.lines.all()]
+
+    take_entry_out_of_books(je, posted_bill.ap_number)
     db_session.flush()
-    assert je.is_balanced, f"JE not balanced: DR={je.total_debit} CR={je.total_credit}"
+
+    assert je.status == 'cancelled'
+    assert je.cancelled_at is not None
+    assert JournalEntry.query.count() == before, 'no reversal entry is made'
+    assert [(l.account_id, l.debit_amount, l.credit_amount) for l in je.lines.all()] \
+        == lines_before, 'the lines stay as booked'
     assert je.total_debit == Decimal('1120.00')
-    assert je.total_credit == Decimal('1120.00')
 
 
-def test_create_bill_void_je_reference_format(app, db_session, posted_bill, admin_user, gl_accounts):
-    from app.accounts_payable.views import _create_reversal_je as _create_bill_void_je
-    je = _create_bill_void_je(posted_bill, date.today(), admin_user.id, label='Cancel')
-    assert je.reference == 'CANCEL-PB-TEST-0001'
-    assert je.entry_type == 'reversal'
-    assert je.status == 'posted'
-    assert je.branch_id == posted_bill.branch_id
-
-
-def test_create_bill_void_je_without_stored_je_raises(app, db_session, posted_bill, admin_user, gl_accounts):
-    """The reversal mirrors the stored JE, so a missing JE must fail clearly
-    rather than rebuild a (possibly wrong) reversal from bill totals."""
-    from app.accounts_payable.views import _create_reversal_je as _create_bill_void_je
-    posted_bill.journal_entry_id = None
-    db_session.commit()
-    with pytest.raises(ValueError, match='no stored journal entry'):
-        _create_bill_void_je(posted_bill, date.today(), admin_user.id, label='Cancel')
-
-
-def test_create_bill_void_je_mirrors_stored_lines(app, db_session, posted_bill, admin_user, gl_accounts):
-    """Each reversal line swaps the debit/credit of the stored JE line."""
-    from app.accounts_payable.views import _create_reversal_je as _create_bill_void_je
-    je = _create_bill_void_je(posted_bill, date.today(), admin_user.id, label='Cancel')
-    db_session.flush()
-    source = posted_bill.journal_entry
-    src_lines = {l.account_id: l for l in source.lines.all()}
-    rev_lines = {l.account_id: l for l in je.lines.all()}
-    assert set(rev_lines) == set(src_lines)
-    for account_id, src in src_lines.items():
-        rev = rev_lines[account_id]
-        assert rev.debit_amount == src.credit_amount
-        assert rev.credit_amount == src.debit_amount
+def test_take_out_without_stored_je_raises(app, db_session, posted_bill, admin_user, gl_accounts):
+    """A posted document with no entry fails clearly rather than cancelling half."""
+    from app.common.cancel_entry import take_entry_out_of_books
+    with pytest.raises(ValueError, match='no journal entry'):
+        take_entry_out_of_books(None, posted_bill.ap_number)
 
 
 def test_bill_void_sets_status_and_fields(app, db_session, posted_bill, admin_user, gl_accounts):
     """After voiding, bill fields are updated correctly."""
-    from app.accounts_payable.views import _create_reversal_je as _create_bill_void_je
     from app.utils import ph_now
-    _create_bill_void_je(posted_bill, date.today(), admin_user.id, label='Cancel')
     posted_bill.status = 'voided'
     posted_bill.voided_by_id = admin_user.id
     posted_bill.voided_at = ph_now()
@@ -240,11 +221,9 @@ def test_bill_void_sets_status_and_fields(app, db_session, posted_bill, admin_us
 
 def test_bill_void_creates_audit_entry(app, db_session, client, posted_bill, admin_user, gl_accounts):
     """Void route creates an audit log entry."""
-    from app.accounts_payable.views import _create_reversal_je as _create_bill_void_je
     from app.audit.utils import log_audit
     from app.audit.models import AuditLog
 
-    _create_bill_void_je(posted_bill, date.today(), admin_user.id, label='Cancel')
     posted_bill.status = 'voided'
     posted_bill.voided_by_id = admin_user.id
     void_reason = 'Duplicate entry created in error'
@@ -269,30 +248,25 @@ def test_bill_void_creates_audit_entry(app, db_session, client, posted_bill, adm
 
 # ── Invoice void JE tests ────────────────────────────────────────────────────
 
-def test_create_invoice_void_je_balanced(app, db_session, posted_invoice, admin_user, gl_accounts):
-    """Reversal JE via _create_reversal_je must be balanced."""
-    from app.sales_invoices.views import _post_invoice_je, _create_reversal_je
+def test_cancel_takes_invoice_entry_out_of_books(app, db_session, posted_invoice, admin_user,
+                                                gl_accounts):
+    """CANC-M: the invoice's own posted entry is marked cancelled; no reversal entry."""
+    from app.sales_invoices.views import _post_invoice_je
+    from app.common.cancel_entry import take_entry_out_of_books
+    from app.journal_entries.models import JournalEntry
     source_je = _post_invoice_je(posted_invoice, admin_user.id)
     db_session.flush()
     posted_invoice.journal_entry_id = source_je.id
     db_session.flush()
-    je = _create_reversal_je(posted_invoice, date.today(), admin_user.id, label='Void')
-    db_session.flush()
-    assert je.is_balanced, f"JE not balanced: DR={je.total_debit} CR={je.total_credit}"
-    assert je.total_debit == je.total_credit
+    before = JournalEntry.query.count()
 
+    je = take_entry_out_of_books(posted_invoice.journal_entry, posted_invoice.invoice_number)
+    db_session.flush()
 
-def test_create_invoice_void_je_reference_format(app, db_session, posted_invoice, admin_user, gl_accounts):
-    """Reversal JE reference uses label prefix and invoice number."""
-    from app.sales_invoices.views import _post_invoice_je, _create_reversal_je
-    source_je = _post_invoice_je(posted_invoice, admin_user.id)
-    db_session.flush()
-    posted_invoice.journal_entry_id = source_je.id
-    db_session.flush()
-    je = _create_reversal_je(posted_invoice, date.today(), admin_user.id, label='Void')
-    assert je.reference == 'VOID-SI-TEST-0001'
-    assert je.entry_type == 'reversal'
-    assert je.branch_id == posted_invoice.branch_id
+    assert je is source_je
+    assert je.status == 'cancelled'
+    assert je.is_balanced
+    assert JournalEntry.query.count() == before
 
 
 def test_create_invoice_void_je_missing_ar_raises(app, db_session, posted_invoice, admin_user, gl_accounts):
