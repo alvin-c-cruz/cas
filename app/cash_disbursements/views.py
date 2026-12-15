@@ -1074,9 +1074,12 @@ def _check_serial_error(cdv):
     )
     if cdv.id:
         q = q.filter(CashDisbursementVoucher.id != cdv.id)
-    conflict = q.first()
-    return (f'Check number "{num}" is already used on {conflict.cdv_number} for this '
-            f'cash/bank account.') if conflict else None
+    # On edit, `cdv` already carries the typed number; an autoflush here would write it
+    # and trip the index before this message could be given (CHQ-DUP, 14 Dec 2026).
+    with db.session.no_autoflush:
+        conflict = q.first()
+    return (f'Check number "{num}" is already used on {conflict.cdv_number} '
+            f'({conflict.status}) for this cash/bank account.') if conflict else None
 
 
 def next_check_for_account(account_id):
