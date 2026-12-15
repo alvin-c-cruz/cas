@@ -83,3 +83,42 @@ def test_a_posted_entry_during_the_window_still_fails(app, db_session, main_bran
     result = runner.invoke(args=['integrity-check', '--compare-aggregates', str(base)])
     assert result.exit_code == 1
     assert '[BAD] aggregate_tb_debit' in result.output
+
+
+def _baseline_without(runner, tmp_path, table):
+    """A baseline as dumped BEFORE a migration that creates `table`: the table is not in it."""
+    base = tmp_path / 'pre.json'
+    assert runner.invoke(args=['integrity-check', '--dump-aggregates', str(base)]).exit_code == 0
+    data = json.loads(base.read_text(encoding='utf-8'))
+    count = data['table_counts'].pop(table)
+    data.get('table_max_ids', {}).pop(table, None)
+    base.write_text(json.dumps(data), encoding='utf-8')
+    return base, count
+
+
+def test_expect_new_names_the_rows_a_migration_creates(app, db_session, main_branch, tmp_path):
+    """SN-GATE A (15 Dec 2026): `--expect-new deposit_slip_forms=2` passes exactly that new data.
+    The test book holds the two forms the migration seeds (Chinabank BNK-108, BDO V062019)."""
+    runner = app.test_cli_runner()
+    base, count = _baseline_without(runner, tmp_path, 'deposit_slip_forms')
+    assert count == 2
+
+    plain = runner.invoke(args=['integrity-check', '--compare-aggregates', str(base)])
+    assert plain.exit_code == 1 and 'deposit_slip_forms:None->2' in plain.output
+
+    named = runner.invoke(args=['integrity-check', '--compare-aggregates', str(base),
+                                '--expect-new', 'deposit_slip_forms=2'])
+    assert named.exit_code == 0, named.output
+    assert '[NOTE] aggregate_expected_new_rows: new rows as expected: deposit_slip_forms:None->2' in named.output
+
+    wrong = runner.invoke(args=['integrity-check', '--compare-aggregates', str(base),
+                                '--expect-new', 'deposit_slip_forms=3'])
+    assert wrong.exit_code == 1 and 'deposit_slip_forms:None->2 (expected None->3)' in wrong.output
+
+
+def test_expect_new_refuses_a_malformed_value(app, db_session, main_branch, tmp_path):
+    runner = app.test_cli_runner()
+    base = tmp_path / 'pre.json'
+    runner.invoke(args=['integrity-check', '--dump-aggregates', str(base)])
+    bad = runner.invoke(args=['integrity-check', '--compare-aggregates', str(base), '--expect-new', 'deposit_slip_forms'])
+    assert bad.exit_code == 2 and 'TABLE=COUNT' in bad.output

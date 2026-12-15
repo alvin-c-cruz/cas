@@ -7,28 +7,36 @@ both"), one layout per bank form set in a designer ("CAS-Q2, yes"), the date bla
 for ("CAS-Q3, yes"); the design was approved as written ("CAS-D, approve as is").
 Design: app-docs/superpowers/specs/2026-11-10-deposit-slip-print-design.md (beside the checkout).
 
-A layout has the cheque layout's shape (fields with x/y/fontSize/bold/width, free texts, a font,
-a date format), so the cheque designer (cd_check_designer.js) edits it unchanged. Two things
-differ: each field has an `align` (the Chinabank amount ends at its column's right border), and
-the page carries a whole-print nudge in mm (`offsetX`/`offsetY`), applied on paper only, for a
-printer that lands every field a little off (the 9 Nov test print sat 1.2 mm low).
+SLIP-NEW (owner, 2 Dec 2026: "create a work order for dposit slip creating new layout"; design approved
+8 Dec 2026, "SN-OK A": app-docs/superpowers/specs/2026-12-08-deposit-slip-user-forms-design.md):
+- The forms are records (app/deposit_slip_forms), no longer a dict in this file. A full-access user makes a new
+  bank's form in the app. The two forms that lived here are seeded under their keys.
+- A layout is kept in mm and points, in the shape of the HS-10 form file: each field a box (`x_mm` its left
+  edge, `top_mm` the top of its line, `width_mm`, `align` left/center/right, `font_pt` in 0.5 steps from 6 to
+  16, `bold`, `hidden`), the account-number boxes (`account_boxes`), free texts, and a whole-print nudge that
+  moves and turns (`nudge`: x_mm, y_mm, rotate_deg), applied on paper only, about the slip's top-left. A layout
+  saved in px before SLIP-NEW reads as the same geometry (96 px to the inch), with no turn.
 """
 import copy
 import json
 import re
 
 from app.audit.utils import log_audit
-from app.common.preprinted_texts import clean_texts
+from app.deposit_slip_forms.models import FIELD_KEYS, DepositSlipForm
 from app.settings import AppSettings
 
 SETTING_PREFIX = 'deposit_slip_layout'
 
 PX_PER_MM = 96 / 25.4
-CANVAS_W, CANVAS_H = 816, 1056            # Letter at 96 px per inch
-FONT_MIN, FONT_MAX = 6, 72
-WIDTH_MIN, WIDTH_MAX = 10, CANVAS_W
-OFFSET_MAX_MM = 20.0
-ALIGNS = ('left', 'right')
+LETTER_W_MM, LETTER_H_MM = 215.9, 279.4
+FONT_PT_MIN, FONT_PT_MAX = 6.0, 16.0
+WIDTH_MM_MIN = 2.0
+NUDGE_MM_MAX = 20.0
+ROTATE_MAX_DEG = 3.0
+BOX_WIDTH_MIN, BOX_WIDTH_MAX = 2.0, 15.0
+BOX_SPACING_MM = 6.0
+MAX_TEXTS = 20
+ALIGNS = ('left', 'center', 'right')
 
 FONT_GROUPS = [
     ('Deposit slip', ['"Arial Narrow", Arial, sans-serif']),
@@ -54,13 +62,15 @@ DATE_FORMATS = {
     'full':     '%B %d, %Y',
 }
 
-FIELD_KEYS = ['deposit_date', 'account_name', 'account_number', 'total_amount',
-              'check_bank', 'check_number', 'check_amount']
+#: The fields placed one by one in a layout; the boxes are `account_boxes`.
+LAYOUT_FIELD_KEYS = [k for k in FIELD_KEYS if k != 'account_boxes']
 FIELD_LABELS = {
     'deposit_date': 'Date',
     'account_name': 'Account Name',
     'account_number': 'Account Number',
+    'account_boxes': 'Account Number boxes',
     'total_amount': 'Total Amount',
+    'total_deposit': 'Total Deposit',
     'check_bank': 'Bank/Branch',
     'check_number': 'Check No.',
     'check_amount': 'Amount',
@@ -68,7 +78,8 @@ FIELD_LABELS = {
 
 # The interim slips' fonts and offset (clients/philgen/forms/deposit-slips, 9 Nov 2026):
 # Arial Narrow bold 10 pt, a field's top 0.86 em above its baseline, and the whole print
-# raised 1.2 mm after the first test print on the LQ-310.
+# raised 1.2 mm after the first test print on the LQ-310. Kept in px, as they were set on 10 Nov,
+# and read in mm through the same conversion as any old saved layout.
 _FONT_PT = 10
 _FONT_PX = int(_FONT_PT * 96 / 72)               # 13
 _TOP_ABOVE_BASELINE_MM = 0.86 * _FONT_PT * 25.4 / 72 + 1.2
@@ -86,81 +97,112 @@ def _field(x_mm, baseline_mm, width_px, align='left'):
             'bold': True, 'hidden': False, 'width': width_px, 'align': align}
 
 
-def _layout(fields):
-    return {'paper': 'letter', 'dateFormat': 'us', 'extras': [], 'texts': [],
-            'page': {'fontFamily': ALLOWED_FONTS[0], 'offsetX': 0.0, 'offsetY': 0.0},
-            'fields': {k: fields[k] for k in FIELD_KEYS}}
-
-
-FORMS = {
+#: The starting layouts of the two forms that lived in code (their Reset default).
+_SEED_PX = {
     # Chinabank Check Deposit Slip, BNK-108 (05-24) P/N, about 226 x 97 mm; the stub right of
     # the perforation gets nothing. Positions: the work order's table.
     'chinabank_bnk108': {
-        'label': 'Chinabank Check Deposit Slip (BNK-108)',
-        'aliases': ('CBC', 'CHINABANK'),
-        'default': _layout({
-            'deposit_date':   _field(11.0, 20.5, 120),
-            'account_name':   _field(72.0, 46.0, 260),
-            'account_number': _field(11.0, 52.5, 220),
-            'total_amount':   _field(11.0, 64.0, 200),
-            'check_bank':     _field(13.0, 83.6, 200),
-            'check_number':   _field(69.0, 83.6, 140),
-            'check_amount':   _field(139.0, 83.6, 113, align='right'),
-        }),
+        'deposit_date':   _field(11.0, 20.5, 120),
+        'account_name':   _field(72.0, 46.0, 260),
+        'account_number': _field(11.0, 52.5, 220),
+        'total_amount':   _field(11.0, 64.0, 200),
+        'check_bank':     _field(13.0, 83.6, 200),
+        'check_number':   _field(69.0, 83.6, 140),
+        'check_amount':   _field(139.0, 83.6, 113, align='right'),
     },
     # BDO Check Transaction Slip, form V062019, 216.3 x 103.6 mm. Positions:
     # interim/ub_3586838.json. The LQ-310 prints 8in wide, so the amounts are written
     # left-aligned at 187 mm rather than right-aligned at the column border.
     'bdo_v062019': {
-        'label': 'BDO Check Transaction Slip (V062019)',
-        'aliases': ('BDO', 'BANCODEORO'),
-        'default': _layout({
-            'deposit_date':   _field(192.0, 14.5, 88),
-            'account_name':   _field(36.0, 22.0, 360),
-            'account_number': _field(36.0, 30.0, 300),
-            'total_amount':   _field(187.0, 92.0, 105),
-            'check_bank':     _field(132.5, 37.0, 105),
-            'check_number':   _field(161.5, 37.0, 95),
-            'check_amount':   _field(187.0, 37.0, 105),
-        }),
+        'deposit_date':   _field(192.0, 14.5, 88),
+        'account_name':   _field(36.0, 22.0, 360),
+        'account_number': _field(36.0, 30.0, 300),
+        'total_amount':   _field(187.0, 92.0, 105),
+        'check_bank':     _field(132.5, 37.0, 105),
+        'check_number':   _field(161.5, 37.0, 95),
+        'check_amount':   _field(187.0, 37.0, 105),
     },
 }
 
 
+# ------------------------------------------------------------- the forms
+def get_form(key):
+    """The form record for `key` (active or retired), or None."""
+    if not key or not isinstance(key, str):
+        return None
+    return DepositSlipForm.query.filter_by(key=key).first()
+
+
+def _require(key):
+    form = get_form(key)
+    if form is None:
+        raise KeyError(key)
+    return form
+
+
+def active_forms():
+    """The active forms, in the order they were made (Chinabank first, as before)."""
+    return DepositSlipForm.query.filter_by(is_active=True).order_by(DepositSlipForm.id).all()
+
+
+def picker_forms(current_key=None):
+    """(key, label) for a form picker: the active forms, plus `current_key` marked "(retired)" when it is a
+    retired form, so a payee or a voucher that keeps one still shows it."""
+    out = [(f.key, f.name) for f in active_forms()]
+    current = get_form(current_key)
+    if current is not None and not current.is_active:
+        out.append((current.key, current.label))
+    return out
+
+
+def _letters(text):
+    return re.sub(r'[^A-Z0-9]', '', (text or '').upper())
+
+
 def form_for_bank(bank_name):
-    """The form of the bank a free-text bank name names, or None (blank, or a bank with no
+    """The active form of the bank a free-text bank name names, or None (blank, or a bank with no
     form yet). Letters and digits only, upper-cased, matched at the start against each form's
-    aliases: 'China Bank', 'CBC / EASTWOOD' and 'Chinabank' are Chinabank; 'BDO Unibank' and
-    'Banco de Oro' are BDO; 'BPI' and 'METROBANK' are None (owner, 10 Nov 2026: "VS-3 A")."""
-    name = re.sub(r'[^A-Z0-9]', '', (bank_name or '').upper())
+    bank names: 'China Bank', 'CBC / EASTWOOD' and 'Chinabank' are Chinabank; 'BDO Unibank' and
+    'Banco de Oro' are BDO (owner, 10 Nov 2026: "VS-3 A"); 'Metrobank - Ortigas' is a form whose
+    bank names include METROBANK (SLIP-NEW)."""
+    name = _letters(bank_name)
     if not name:
         return None
-    for key, form in FORMS.items():
-        if any(name.startswith(alias) for alias in form['aliases']):
-            return key
+    for form in active_forms():
+        if any(alias and name.startswith(alias) for alias in map(_letters, form.bank_name_list())):
+            return form.key
     return None
+
+
+def _first_key():
+    first = DepositSlipForm.query.filter_by(is_active=True).order_by(DepositSlipForm.id).first()
+    return first.key if first else None
 
 
 def default_form_for(bank_name):
     """The form a slip starts on, from the bank of the account deposited into: the first
-    form when the bank is blank or has no form."""
-    return form_for_bank(bank_name) or next(iter(FORMS))
+    active form when the bank is blank or has no form (None when no form is active)."""
+    return form_for_bank(bank_name) or _first_key()
 
 
 def pick_form(chosen, bank_name, payee='vendor'):
     """(form, notice) for a payee's slip (owner, 10 Nov 2026: "VS-1 A, VS-2 A, VS-3 A"). The
-    form set on the payee (a vendor or an employee) wins; a blank one (or one no longer in
-    FORMS) follows the bank name. A named bank with no form starts on the first form with a
-    notice, never quietly."""
-    if chosen in FORMS:
+    form set on the payee (a vendor or an employee) wins; a blank one (or one that no longer
+    exists) follows the bank name. A named bank with no form starts on the first form with a
+    notice, never quietly. A retired form set on the payee follows the bank name too, with a
+    notice saying so (SLIP-NEW, section 5)."""
+    form = get_form(chosen)
+    if form is not None and form.is_active:
         return chosen, ''
+    retired = (f"The slip form set for this {payee} ({form.name}) is retired; this slip follows the bank name. "
+               f"Choose another in {payee} maintenance.") if form is not None else ''
     known = form_for_bank(bank_name)
     if known:
-        return known, ''
+        return known, retired
     if not (bank_name or '').strip():
-        return next(iter(FORMS)), ''
-    return next(iter(FORMS)), (f"No slip form set for this {payee}'s bank ({bank_name.strip()}); "
-                               f"choose one here or in {payee} maintenance.")
+        return _first_key(), retired
+    return _first_key(), retired or (f"No slip form set for this {payee}'s bank ({bank_name.strip()}); "
+                                     f"choose one here or in {payee} maintenance.")
 
 
 def deposit_to_line(bank_name, account_name, account_number):
@@ -173,58 +215,173 @@ def deposit_to_line(bank_name, account_name, account_number):
     return f'Deposit to: {bank} — {name}, {number}'
 
 
-def default_layout(form_key):
-    return copy.deepcopy(FORMS[form_key]['default'])
+def box_digits(account_number, boxes):
+    """(one digit per box, notice) for the account-number boxes (SN-BOX A, owner 8 Dec 2026): the digits
+    of the account number, everything else dropped. When their count differs from the boxes every box
+    stays blank and the notice says why: a blank box is written in at the bank, a number shifted by one
+    box goes into the wrong account."""
+    digits = re.sub(r'[^0-9]', '', account_number or '')
+    if not digits:
+        return [''] * boxes, ''
+    if len(digits) != boxes:
+        return [''] * boxes, (f'The account number has {len(digits)} digits; this form has {boxes} boxes. '
+                              "Write it by hand or correct the payee's account number.")
+    return list(digits), ''
 
 
-def _clamp(value, lo, hi, fallback):
+# ------------------------------------------------------------- layouts (mm and points)
+def _num(value, lo, hi, fallback, places=2):
+    """`value` as a number within lo..hi, to `places` decimals; `fallback` when it is not a number."""
     try:
-        n = int(round(float(value)))
+        n = float(value)
     except (TypeError, ValueError, OverflowError):
         return fallback
-    return max(lo, min(hi, n))
+    if n != n or n in (float("inf"), float("-inf")):     # NaN, or 1e999 from a JSON payload
+        return fallback
+    return round(max(lo, min(hi, n)), places)
 
 
-def _offset(value):
+def _pt(value, fallback):
+    n = _num(value, FONT_PT_MIN, FONT_PT_MAX, None, places=6)
+    return fallback if n is None else round(n * 2) / 2
+
+
+def _px_mm(value):
     try:
-        mm = round(float(value), 1)
+        return round(float(value) / PX_PER_MM, 2)
     except (TypeError, ValueError, OverflowError):
-        return 0.0
-    if mm != mm:          # NaN
-        return 0.0
-    return max(-OFFSET_MAX_MM, min(OFFSET_MAX_MM, mm))
+        return None
+
+
+def _from_px(raw):
+    """A field or text saved in px (before SLIP-NEW) in mm and points; anything else as it is."""
+    if not isinstance(raw, dict) or 'x_mm' in raw or not any(k in raw for k in ('x', 'y', 'width', 'fontSize')):
+        return raw
+    out = {k: raw[k] for k in ('id', 'text', 'align', 'bold', 'hidden') if k in raw}
+    for px_key, mm_key in (('x', 'x_mm'), ('y', 'top_mm'), ('width', 'width_mm')):
+        mm = _px_mm(raw.get(px_key)) if px_key in raw else None
+        if mm is not None:
+            out[mm_key] = mm
+    try:
+        out['font_pt'] = float(raw['fontSize']) * 0.75
+    except (KeyError, TypeError, ValueError, OverflowError):
+        pass
+    return out
+
+
+def _new_field(top_mm):
+    return {'x_mm': 5.0, 'top_mm': round(top_mm, 2), 'width_mm': 60.0, 'align': 'left', 'font_pt': 10.0,
+            'bold': True, 'hidden': False}
+
+
+_SEED_MM = {key: {k: _from_px(f) for k, f in fields.items()} for key, fields in _SEED_PX.items()}
+
+
+def starting_layout(form):
+    """A form's Reset default. The two old forms keep their 10 Nov positions; any other field is stacked down
+    the slip's left edge, 8 mm apart, and the boxes sit in a row 6 mm apart below them (spec section 3)."""
+    seed = _SEED_MM.get(form.key, {})
+    fields, stacked = {}, 0
+    for key in LAYOUT_FIELD_KEYS:
+        if not form.carries(key):
+            continue
+        if key in seed:
+            f = seed[key]
+            fields[key] = {'x_mm': f['x_mm'], 'top_mm': f['top_mm'], 'width_mm': f['width_mm'], 'align': f['align'],
+                           'font_pt': round(f['font_pt'] * 2) / 2, 'bold': f['bold'], 'hidden': f['hidden']}
+        else:
+            fields[key] = _new_field(5.0 + 8.0 * stacked)
+            stacked += 1
+    boxes = None
+    if form.carries('account_boxes'):
+        boxes = {'top_mm': round(5.0 + 8.0 * stacked, 2), 'box_width_mm': 4.0, 'font_pt': 10.0, 'bold': True,
+                 'hidden': False, 'xs_mm': [round(5.0 + BOX_SPACING_MM * i, 2) for i in range(form.digit_boxes)]}
+    return {'version': 2, 'dateFormat': 'us',
+            'page': {'fontFamily': ALLOWED_FONTS[0], 'nudge': {'x_mm': 0.0, 'y_mm': 0.0, 'rotate_deg': 0.0}},
+            'fields': fields, 'account_boxes': boxes, 'more_cheque_rows_mm': [], 'texts': []}
+
+
+def default_layout(form_key):
+    return starting_layout(_require(form_key))
 
 
 def _clean_field(raw, default):
     raw = raw if isinstance(raw, dict) else {}
     align = raw.get('align', default['align'])
     return {
-        'x': _clamp(raw.get('x'), 0, CANVAS_W, default['x']),
-        'y': _clamp(raw.get('y'), 0, CANVAS_H, default['y']),
-        'fontSize': _clamp(raw.get('fontSize'), FONT_MIN, FONT_MAX, default['fontSize']),
+        'x_mm': _num(raw.get('x_mm', default['x_mm']), 0, LETTER_W_MM, default['x_mm']),
+        'top_mm': _num(raw.get('top_mm', default['top_mm']), 0, LETTER_H_MM, default['top_mm']),
+        'width_mm': _num(raw.get('width_mm', default['width_mm']), WIDTH_MM_MIN, LETTER_W_MM, default['width_mm']),
+        'align': align if align in ALIGNS else default['align'],
+        'font_pt': _pt(raw.get('font_pt', default['font_pt']), default['font_pt']),
         'bold': bool(raw.get('bold', default['bold'])),
         'hidden': bool(raw.get('hidden', default['hidden'])),
-        'width': _clamp(raw.get('width'), WIDTH_MIN, WIDTH_MAX, default['width']),
-        'align': align if align in ALIGNS else default['align'],
     }
 
 
-def sanitize_layout(form_key, raw):
-    """A full, valid layout for `form_key` built from `raw` over that form's default."""
-    d = FORMS[form_key]['default']
+def _clean_boxes(raw, default, count):
+    """The boxes, one left edge each, `count` of them: boxes already placed are kept, and new ones follow the
+    last at its spacing (spec section 3, "changing the box count")."""
+    raw = raw if isinstance(raw, dict) else {}
+    xs = raw.get('xs_mm') if isinstance(raw.get('xs_mm'), list) else default['xs_mm']
+    xs = [x for x in (_num(v, 0, LETTER_W_MM, None) for v in xs) if x is not None][:count]
+    while len(xs) < count:
+        if not xs:
+            xs = list(default['xs_mm'][:count])
+            continue
+        step = round(xs[-1] - xs[-2], 2) if len(xs) >= 2 else BOX_SPACING_MM
+        xs.append(round(min(LETTER_W_MM, xs[-1] + (step if step > 0 else BOX_SPACING_MM)), 2))
+    return {
+        'top_mm': _num(raw.get('top_mm', default['top_mm']), 0, LETTER_H_MM, default['top_mm']),
+        'box_width_mm': _num(raw.get('box_width_mm', default['box_width_mm']), BOX_WIDTH_MIN, BOX_WIDTH_MAX,
+                             default['box_width_mm']),
+        'font_pt': _pt(raw.get('font_pt', default['font_pt']), default['font_pt']),
+        'bold': bool(raw.get('bold', default['bold'])),
+        'hidden': bool(raw.get('hidden', default['hidden'])),
+        'xs_mm': xs,
+    }
+
+
+def _clean_texts(raw):
+    """Fixed words printed on every slip (HS-10 `texts`), at most MAX_TEXTS."""
+    out = []
+    for i, t in enumerate(raw if isinstance(raw, list) else []):
+        t = _from_px(t)
+        if not isinstance(t, dict) or len(out) >= MAX_TEXTS:
+            continue
+        text = str(t.get('text') or '').strip()[:100]
+        if not text:
+            continue
+        tid = re.sub(r'[^A-Za-z0-9_-]', '', str(t.get('id') or ''))[:20] or f't{i + 1}'
+        out.append(dict({'id': tid, 'text': text},
+                        **_clean_field(t, dict(_new_field(5.0), bold=False))))
+    return out
+
+
+def sanitize_layout(form, raw):
+    """A full, valid layout for `form` (a record or its key) built from `raw` over the form's starting
+    layout. Only the fields the form carries are kept. `raw` may be a layout saved in px."""
+    form = form if isinstance(form, DepositSlipForm) else _require(form)
+    d = starting_layout(form)
     raw = raw if isinstance(raw, dict) else {}
     page = raw.get('page') if isinstance(raw.get('page'), dict) else {}
+    nudge = page.get('nudge') if isinstance(page.get('nudge'), dict) else \
+        {'x_mm': page.get('offsetX', 0), 'y_mm': page.get('offsetY', 0), 'rotate_deg': 0}
     font = page.get('fontFamily')
     raw_fields = raw.get('fields') if isinstance(raw.get('fields'), dict) else {}
+    rows = raw.get('more_cheque_rows_mm') if isinstance(raw.get('more_cheque_rows_mm'), list) else []
     return {
-        'paper': 'letter',
+        'version': 2,
         'dateFormat': raw.get('dateFormat') if raw.get('dateFormat') in DATE_FORMATS else d['dateFormat'],
-        'extras': [],
-        'texts': clean_texts(raw.get('texts'), d['texts']),
         'page': {'fontFamily': font if font in ALLOWED_FONTS else d['page']['fontFamily'],
-                 'offsetX': _offset(page.get('offsetX', 0)),
-                 'offsetY': _offset(page.get('offsetY', 0))},
-        'fields': {k: _clean_field(raw_fields.get(k), d['fields'][k]) for k in FIELD_KEYS},
+                 'nudge': {'x_mm': _num(nudge.get('x_mm', 0), -NUDGE_MM_MAX, NUDGE_MM_MAX, 0.0),
+                           'y_mm': _num(nudge.get('y_mm', 0), -NUDGE_MM_MAX, NUDGE_MM_MAX, 0.0),
+                           'rotate_deg': _num(nudge.get('rotate_deg', 0), -ROTATE_MAX_DEG, ROTATE_MAX_DEG, 0.0)}},
+        'fields': {k: _clean_field(_from_px(raw_fields.get(k)), d['fields'][k]) for k in d['fields']},
+        'account_boxes': (None if d['account_boxes'] is None
+                          else _clean_boxes(raw.get('account_boxes'), d['account_boxes'], form.digit_boxes)),
+        'more_cheque_rows_mm': [r for r in (_num(v, 0, LETTER_H_MM, None) for v in rows) if r is not None][:9],
+        'texts': _clean_texts(raw.get('texts')),
     }
 
 
@@ -233,15 +390,15 @@ def _key(form_key):
 
 
 def get_layout(form_key):
-    """The form's saved layout, or its default."""
-    FORMS[form_key]   # KeyError for an unknown form
+    """The form's saved layout, or its starting layout."""
+    form = _require(form_key)
     stored = AppSettings.get_setting(_key(form_key))
     if stored:
         try:
-            return sanitize_layout(form_key, json.loads(stored))
+            return sanitize_layout(form, json.loads(stored))
         except (ValueError, TypeError):
             pass
-    return default_layout(form_key)
+    return starting_layout(form)
 
 
 def _money(value):
@@ -375,7 +532,7 @@ def save_on_voucher(cdv, raw, form_key, username):
         value = str(raw.get(key) or '').strip()[:_SAVED_MAX[col]]
         setattr(cdv, col, value if value != (defaults.get(key) or '').strip() else None)
     default_form = cdv_default_form(cdv)[0]
-    cdv.slip_form = form_key if (form_key in FORMS and form_key != default_form) else None
+    cdv.slip_form = form_key if (get_form(form_key) is not None and form_key != default_form) else None
     log_audit(module='cash_disbursements', action='save_deposit_slip', record_id=cdv.id,
               record_identifier=cdv.cdv_number, old_values=old, new_values=_slip_audit_values(cdv),
               notes=f'Deposit slip details saved on this voucher by {username}')
@@ -420,6 +577,7 @@ def cdv_default_values(cdv):
         'account_name': name or cdv.vendor_name or '',
         'account_number': ((payee.bank_account_number or '').strip() if payee else ''),
         'total_amount': amount,
+        'total_deposit': amount,
         'check_bank': cdv_check_bank(cdv, bank_acct, use_saved=False)[0],
         'check_number': (cdv.check_number or '').strip(),
         'check_amount': amount,
@@ -441,6 +599,7 @@ def crv_values(crv):
         'account_name': AppSettings.get_setting('company_name', '') or '',
         'account_number': ((bank_acct.account_number or '').strip() if bank_acct else ''),
         'total_amount': amount,
+        'total_deposit': amount,
         'check_bank': crv.check_bank or '',
         'check_number': (crv.check_number or '').strip(),
         'check_amount': amount,
@@ -454,28 +613,47 @@ def render_slip(title, form_key, values, form_url, save_url, notice='', deposit_
     for full-access users it doubles as the layout designer, as the cheque page does.
     `bank_keep` (a CDV slip only: {'source', 'account', 'url'}) adds the line under Bank/Branch
     saying where it came from and, for full access, the Keep button. `voucher_save` (a CDV slip:
-    {'save_url', 'reset_url', 'saved'}) adds "Save on this voucher" / "Use the defaults" (CVS-1 A)."""
+    {'save_url', 'reset_url', 'saved'}) adds "Save on this voucher" / "Use the defaults" (CVS-1 A).
+    SLIP-NEW: the slip is drawn at the form's size; the account-number boxes take the digits (SN-BOX A);
+    the page says when the form has no Date box (HS-7), when it was never test-printed (HS-8), and how to
+    feed it (HS-9)."""
     from datetime import date
     from flask import render_template
     from flask_login import current_user
     from app.utils import ph_now
+    form = _require(form_key)
     layout = get_layout(form_key)
+    boxes = layout['account_boxes']
+    digits, box_notice = box_digits(values.get('account_number'), len(boxes['xs_mm'])) if boxes else ([], '')
+    words = amount_words(values.get('check_amount'))
     return render_template(
-        'deposit_slip_print.html', title=title, form_key=form_key, forms=FORMS, layout=layout,
-        values=values, field_labels=FIELD_LABELS, font_groups=FONT_GROUPS,
-        date_formats=DATE_FORMATS,
+        'deposit_slip_print.html', title=title, form_key=form_key, form=form, forms=picker_forms(form_key),
+        layout=layout, values=values, digits=digits, box_notice=box_notice, words=words, field_labels=FIELD_LABELS,
+        font_groups=FONT_GROUPS, date_formats=DATE_FORMATS,
         date_labels={k: date(2026, 6, 17).strftime(v) for k, v in DATE_FORMATS.items()},
         today=ph_now().date(), form_url=form_url, save_url=save_url, notice=notice, deposit_to=deposit_to,
         bank_keep=bank_keep, voucher_save=voucher_save, can_edit_layout=current_user.has_full_access)
 
 
+def amount_words(amount_text):
+    """HS-11: the cheque's amount in words, shown on the slip page (never printed) to check against the cheque;
+    '' when the amount is not a positive number."""
+    from decimal import Decimal, InvalidOperation
+    from app.common.amount_to_words import amount_to_words
+    try:
+        return amount_to_words(Decimal(str(amount_text or '').replace(',', '').strip()))
+    except (InvalidOperation, TypeError, ValueError):
+        return ''
+
+
 def save_layout(form_key, raw, username):
     """Sanitize, persist, audit, and return the clean layout."""
-    clean = sanitize_layout(form_key, raw)
+    form = _require(form_key)
+    clean = sanitize_layout(form, raw)
     old = AppSettings.get_setting(_key(form_key))
     AppSettings.set_setting(_key(form_key), json.dumps(clean), updated_by=username)
     log_audit(module='cash_disbursements', action='update', record_id=None,
               record_identifier=_key(form_key),
               old_values={'layout': old}, new_values={'layout': json.dumps(clean)},
-              notes=f'Deposit slip layout updated ({FORMS[form_key]["label"]})')
+              notes=f'Deposit slip layout updated ({form.name})')
     return clean

@@ -53,7 +53,7 @@ class Employee(db.Model):
 
     # The account a payroll deposit goes into, as on the vendor (owner, 10 Nov 2026: "EMP-B, yes
     # queue it"), and the bank form its CDV deposit slip opens on, a key of
-    # app.common.deposit_slip.FORMS; NULL follows bank_name ("VS-4 A"). The number is text.
+    # a deposit_slip_forms key (SLIP-NEW); NULL follows bank_name ("VS-4 A"). The number is text.
     bank_name = db.Column(db.String(100))
     bank_account_name = db.Column(db.String(200))
     bank_account_number = db.Column(db.String(50))

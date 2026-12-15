@@ -129,6 +129,7 @@
             <label for="{{ form.deposit_slip_form.id }}">{{ form.deposit_slip_form.label.text }}</label>
             {{ form.deposit_slip_form(class="form-control form-control-sm") }}
             {% if form.deposit_slip_form.errors %}<div class="error-message">{{ form.deposit_slip_form.errors[0] }}</div>{% endif %}
+            {% if current_user.has_full_access %}<small><a href="{{ url_for('deposit_slip_forms.list_forms') }}" target="_blank">Deposit Slip Forms</a></small>{% endif %}
         </div>
     </div>
 </div>

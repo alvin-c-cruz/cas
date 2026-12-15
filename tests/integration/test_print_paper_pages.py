@@ -144,7 +144,10 @@ def test_all_twelve_pages_are_checked():
     assert len(_TEMPLATES) == 12
 
 
-@pytest.mark.parametrize('js', sorted((_APP / 'static/js').glob('*designer*.js')), ids=lambda p: p.name)
+# The deposit slip designer (SLIP-NEW, 9 Dec 2026) is not one of the twelve paper-picker pages: the slip prints on
+# Letter at its form's own size, and its whole-print move is the form's nudge (page.nudge, with Rotate).
+@pytest.mark.parametrize('js', sorted(p for p in (_APP / 'static/js').glob('*designer*.js')
+                                      if p.name != 'deposit_slip_designer.js'), ids=lambda p: p.name)
 def test_every_designer_saves_the_size_and_shift(js):
     src = js.read_text(encoding='utf-8')
     # collect() spreads the shared controls' values beside `paper`

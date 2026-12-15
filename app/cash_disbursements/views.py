@@ -2097,7 +2097,9 @@ def print_deposit_slip(id):
 
     cdv = _get_cdv_or_404(id)
     form_key = request.args.get('form')
-    if form_key is not None and form_key not in ds.FORMS:
+    # an active form, or the voucher's own saved one even when retired (SLIP-NEW, section 5)
+    asked = ds.get_form(form_key) if form_key is not None else None
+    if form_key is not None and (asked is None or not (asked.is_active or form_key == cdv.slip_form)):
         abort(404)
     fail = lambda msg: (flash(msg, 'error'),
                         redirect(url_for('cash_disbursements.view', id=id)))[1]
@@ -2108,10 +2110,12 @@ def print_deposit_slip(id):
 
     values, deposit_bank = ds.cdv_values(cdv)
     notice = ''
-    if not form_key and cdv.slip_form in ds.FORMS:     # saved on this voucher (CVS-1 A)
+    if not form_key and ds.get_form(cdv.slip_form) is not None:   # saved on this voucher (CVS-1 A), even retired
         form_key = cdv.slip_form
     if not form_key:       # the payee's own form, else its bank's (owner, 10 Nov 2026: "VS-2 A, VS-3 A")
         form_key, notice = ds.cdv_default_form(cdv)
+    if not form_key:
+        return fail('No deposit slip form is active. A full-access user can add one under Deposit Slip Forms.')
     log_audit(module='cash_disbursements', action='print_deposit_slip', record_id=cdv.id,
               record_identifier=cdv.cdv_number, notes=f'check {cdv.check_number} / {form_key}')
     # Bank/Branch kept per cash account (owner, 13 Nov 2026: "BB-1 A")
@@ -2161,7 +2165,7 @@ def save_deposit_slip_on_voucher(id):
     if refusal:
         return jsonify(ok=False, error=refusal), 400
     raw = request.get_json(silent=True) or {}
-    form_key = raw.get('form') if raw.get('form') in ds.FORMS else None
+    form_key = raw.get('form') if ds.get_form(raw.get('form')) is not None else None
     ds.save_on_voucher(cdv, raw, form_key, current_user.username)
     db.session.commit()
     values, _bank = ds.cdv_values(cdv)
@@ -2206,7 +2210,7 @@ def save_deposit_slip_layout(form_key):
     from app.common import deposit_slip as ds
     if not current_user.has_full_access:
         abort(403)
-    if form_key not in ds.FORMS:
+    if ds.get_form(form_key) is None:
         abort(404)
     clean = ds.save_layout(form_key, request.get_json(silent=True) or {}, current_user.username)
     return jsonify(ok=True, layout=clean)

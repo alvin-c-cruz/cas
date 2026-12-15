@@ -1282,7 +1282,7 @@ def print_deposit_slip(id):
 
     crv = _get_crv_or_404(id)
     form_key = request.args.get('form')
-    if form_key is not None and form_key not in ds.FORMS:
+    if form_key is not None and not getattr(ds.get_form(form_key), 'is_active', False):
         abort(404)
     refusal = _deposit_slip_refusal(crv)
     if refusal:
@@ -1291,6 +1291,9 @@ def print_deposit_slip(id):
 
     values, deposit_bank = ds.crv_values(crv)
     form_key = form_key or ds.default_form_for(deposit_bank)
+    if not form_key:
+        flash('No deposit slip form is active. A full-access user can add one under Deposit Slip Forms.', 'error')
+        return redirect(url_for('cash_receipts.view', id=id))
     log_audit(module='cash_receipts', action='print_deposit_slip', record_id=crv.id,
               record_identifier=crv.crv_number, notes=f'check {crv.check_number} / {form_key}')
     return ds.render_slip(

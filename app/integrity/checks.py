@@ -144,12 +144,18 @@ def _describe_new_rows(session, table, since_id):
     return '; '.join(out)
 
 
-def compare_aggregates(before, after, session=None):
+def compare_aggregates(before, after, session=None, expected_new=None):
     """Findings for drift between two aggregate snapshots.
 
     HARD (ok=False): the posted trial-balance totals; a table that appeared WITH
     rows; a table that vanished; a count that SHRANK. Those are what a migration
     that created or deleted data looks like.
+
+    `expected_new` ({table: count}, SN-GATE A, owner 15 Dec 2026) names the rows a
+    migration is known to create in a NEW table, e.g. dsform_0001's two seeded
+    deposit slip forms. Exactly `None -> count` for that table passes, reported as a
+    NOTE; any other shape for a named table (another count, absent, already there)
+    is drift, and every unnamed table is judged as before.
 
     NOTE (ok=True, level 'note'): a count that GREW. On a live site that is what
     a user saving a document during the deploy window looks like, and three
@@ -165,8 +171,18 @@ def compare_aggregates(before, after, session=None):
         findings.append(_finding(f'aggregate_{key}', before.get(key) == after.get(key),
                                  f'{before.get(key)} -> {after.get(key)}'))
     tables = set(before.get('table_counts', {})) | set(after.get('table_counts', {}))
-    drift, growth = [], []
+    expected_new = dict(expected_new or {})
+    drift, growth, as_expected = [], [], []
+    for t, n in sorted(expected_new.items()):
+        b = before.get('table_counts', {}).get(t)
+        a = after.get('table_counts', {}).get(t)
+        if b is None and a == n:
+            as_expected.append(f'{t}:None->{a}')
+        else:
+            drift.append(f'{t}:{b}->{a} (expected None->{n})')
     for t in sorted(tables):
+        if t in expected_new:
+            continue
         b = before.get('table_counts', {}).get(t)
         a = after.get('table_counts', {}).get(t)
         if b == a:
@@ -198,6 +214,9 @@ def compare_aggregates(before, after, session=None):
         drift.append(f'{t}:{b}->{a}')
     findings.append(_finding('aggregate_row_counts', not drift,
                              ('drift: ' + ', '.join(drift)) if drift else 'unchanged'))
+    if as_expected:
+        findings.append(_finding('aggregate_expected_new_rows', True, note=True,
+                                 detail='new rows as expected: ' + ', '.join(as_expected)))
     if growth:
         findings.append(_finding('aggregate_row_growth', True, note=True,
                                  detail='rows added since the snapshot: ' + ', '.join(growth)))

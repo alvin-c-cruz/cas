@@ -20,5 +20,5 @@ def test_customer_form_accepts_long_tin(app):
     assert _tin_errors(app, CustomerForm, LONG_TIN) == []
 
 
-def test_vendor_form_accepts_long_tin(app):
+def test_vendor_form_accepts_long_tin(app, db_session):   # SLIP-NEW: the slip-form choices are read from deposit_slip_forms
     assert _tin_errors(app, VendorForm, LONG_TIN) == []
