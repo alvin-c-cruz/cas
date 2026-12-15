@@ -19,6 +19,10 @@ History:
         (Claude's judgment, told to the owner) when the line is typed in a unit other than the
         product's own selling unit -- the factor counts per that unit, so the figure would be
         wrong.
+  - 3 Dec 2026, SO-INV-SAME (Philgen SO 0007): a line already in the inventory unit shows the
+    same figures ("all line items should have inventory unit"), and no SO line is saved for a
+    product without an inventory unit or in a third unit ("SO-INV-1 A", "SO-INV-2 A"; tests in
+    test_so_inventory_every_line.py). The blank cases below are lines stored before that.
 
 SO 0004's real figures are the KG fixture: 2,000 PACKS @ 100.80 = 201,600.00 -> 200 KG @
 1,008.00; 300 PACKS @ 67.20 = 20,160.00 -> 30 KG @ 672.00. The cans case: 10 BOX @ 1,200.00 =
@@ -155,14 +159,16 @@ def test_a_line_without_quantity_has_no_inventory_figures(db_session, main_branc
     assert line.inventory_unit_price is None
 
 
-def test_a_line_already_in_the_inventory_unit_has_no_second_figure(db_session, main_branch):
-    """SO 0005: the lines are sold in KG already -- a second KG column would only repeat them."""
+def test_a_line_already_in_the_inventory_unit_repeats_its_figures(db_session, main_branch):
+    """SO 0005: the lines are sold in KG already. Blank until 3 Dec 2026 ("a second KG column
+    would only repeat them", Claude's judgment); the owner wants the repeat (SO-INV-SAME)."""
     so = _so(db_session, main_branch)
     _line(so, 1, _product('DRIED MANGO REGULAR', Decimal('1'), selling_unit=None), '50', '800.00',
           unit='KG')
     line = _finish(so).line_items[0]
-    assert line.inventory_quantity is None
-    assert line.inventory_unit_code is None
+    assert line.inventory_quantity == Decimal('50')
+    assert line.inventory_unit_code == 'KG'
+    assert line.inventory_unit_price == Decimal('800.00')
 
 
 def test_a_line_typed_in_another_unit_than_the_products_has_no_inventory_figures(db_session, main_branch):
@@ -179,7 +185,7 @@ def test_a_product_whose_own_unit_is_its_inventory_unit_converts_other_units(db_
     """Philgen product 616 (A ONE DRIED PAPAYA CHUNKS 100g) has KG as its unit in the master
     but is ordered in PACKS (SO 0004 line 2). KG cannot be the unit the factor counts per --
     nobody converts KG into KG -- so the 'another unit' guard does not apply: 300 PACKS x 0.1
-    = 30 KG. A line typed in KG is still blank (already in the inventory unit)."""
+    = 30 KG. A line typed in KG shows itself again (SO-INV-SAME, 3 Dec 2026; blank before)."""
     so = _so(db_session, main_branch)
     papaya = _product('A ONE DRIED PAPAYA CHUNKS 100g', Decimal('0.1'), selling_unit='KG')
     _line(so, 1, papaya, '300', '67.20', unit='PACKS')
@@ -187,7 +193,7 @@ def test_a_product_whose_own_unit_is_its_inventory_unit_converts_other_units(db_
     in_packs, in_kg = _finish(so).line_items
     assert in_packs.inventory_quantity == Decimal('30')
     assert in_packs.inventory_unit_price == Decimal('672.00')
-    assert in_kg.inventory_quantity is None
+    assert in_kg.inventory_quantity == Decimal('30')
 
 
 def test_a_free_text_unit_is_compared_by_its_code(db_session, main_branch):
@@ -199,7 +205,7 @@ def test_a_free_text_unit_is_compared_by_its_code(db_session, main_branch):
           unit=None, uom_text='kg')
     typed_packs, typed_kg = _finish(so).line_items
     assert typed_packs.inventory_quantity == Decimal('200')
-    assert typed_kg.inventory_quantity is None
+    assert typed_kg.inventory_quantity == Decimal('20')    # 'kg' is the KG it is kept in: itself again
 
 
 def test_a_product_without_a_selling_unit_still_converts(db_session, main_branch):

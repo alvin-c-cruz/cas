@@ -65,8 +65,11 @@ def _product(db_session, code='WIDGET', name='Widget'):
     if uom is None:
         uom = UnitOfMeasure(code='pcs', name='Pieces', is_active=True)
         db_session.add(uom); db_session.commit()
+    # Kept in its own unit (pcs, 1 per unit): no Sales Order line is saved for a product without
+    # an inventory unit (SO-INV-SAME, owner 3 Dec 2026, "SO-INV-1 A").
     p = Product(code=code, name=name, default_unit_of_measure_id=uom.id,
-                default_unit_price=Decimal('100.00'), is_active=True)
+                default_unit_price=Decimal('100.00'), is_active=True,
+                inventory_unit_id=uom.id, inventory_qty_per_unit=Decimal('1'))
     db_session.add(p); db_session.commit()
     return p
 

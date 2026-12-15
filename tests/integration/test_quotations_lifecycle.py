@@ -31,8 +31,14 @@ def _login(client, u):
 
 
 def _seed(db_session):
+    """The product carries an inventory unit: accepting a quotation makes Sales Order lines, and
+    no SO line is saved for a product without one (SO-INV-SAME, "SO-INV-1 A", 3 Dec 2026)."""
+    from app.units_of_measure.models import UnitOfMeasure
+    pcs = UnitOfMeasure(code='PCS', name='Pieces', is_active=True)
+    db.session.add(pcs); db.session.flush()
     c = Customer(code='C1', name='Acme', is_active=True)
-    p = Product(code='W', name='Widget', is_active=True)
+    p = Product(code='W', name='Widget', is_active=True, default_unit_of_measure_id=pcs.id,
+                inventory_unit_id=pcs.id, inventory_qty_per_unit=Decimal('1'))
     db.session.add_all([c, p]); db.session.commit()
     return c, p
 

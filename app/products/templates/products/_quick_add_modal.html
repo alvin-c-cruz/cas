@@ -22,9 +22,19 @@
     <div id="productQuickAddError" class="form-error"
          style="display:none; margin-bottom:12px; color:var(--alert-error-text);"></div>
 
+    {# pqa_inventory_required: set by the Sales Order form only (SO-INV-SAME, owner 3 Dec 2026, "SO-INV-1 A": an SO
+       line is not saved for a product without an inventory unit). product-quick-add.js reads the data attribute and
+       sends the flag products.create checks; no extra field, so the box's fields stay the master's. #}
     <form id="productQuickAddForm" method="POST"
-          action="{{ url_for('products.create') }}" novalidate>
+          action="{{ url_for('products.create') }}" novalidate
+          {%- if pqa_inventory_required %} data-inventory-required="1"{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      {% if pqa_inventory_required %}
+      <div class="alert alert-info" style="margin-bottom:12px;">
+        A product used on a Sales Order needs its Inventory Unit and Inventory Qty per Unit.
+      </div>
+      {% endif %}
 
       {% if _pqa_blocked %}
       {# A required select with nothing in it is a dead end: the user can fill every field and still be refused, with

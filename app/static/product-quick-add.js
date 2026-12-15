@@ -51,6 +51,9 @@ function initProductQuickAdd() {
         new FormData(form).forEach(function (v, k) {
             fd.append(k.indexOf(PREFIX) === 0 ? k.slice(PREFIX.length) : k, v);
         });
+        // The Sales Order's box only (data-inventory-required, SO-INV-SAME): the server then asks for both
+        // inventory fields.
+        if (form.dataset.inventoryRequired === '1') fd.append('inventory_unit_required', '1');
         fetch(form.action, {
             method: 'POST',
             body: fd,

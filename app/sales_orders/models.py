@@ -6,6 +6,72 @@ from app.utils import ph_now
 from app.utils.concurrency import RowVersioned
 
 
+# ── COMPANY INVENTORY: the one rule for every SO line ────────────────────────────────────
+# Owner, 4-5 Nov 2026: each line is shown again in the unit the company keeps its stock in.
+# Owner, 3 Dec 2026 (SO-INV-SAME, Philgen SO 0007): "all line items should have inventory unit,
+# regardless if the are the same with customer PO"; then "SO-INV-1 A" (no SO line is saved
+# for a product without an inventory unit and qty per unit) and "SO-INV-2 A" (no SO line is
+# saved in a unit that is neither the product's selling unit nor its inventory unit).
+# SalesOrderItem's figures, the saves (sales_orders.views, quotations accept) and the form's
+# inventoryRule() in sales_orders/form.html all follow this one function.
+
+#: inventory_rule() problems: what refuses the line on save.
+NO_INVENTORY_UNIT = 'no_inventory_unit'
+THIRD_UNIT = 'third_unit'
+
+
+def unit_code(uom, uom_text):
+    """A line's unit as an upper-case code: the UOM master's code, else the typed text; None when
+    the line names no unit."""
+    code = uom.code if uom is not None else uom_text
+    code = (code or '').strip().upper()
+    return code or None
+
+
+def inventory_rule(product, line_unit):
+    """(factor, problem) for a line of *product* in *line_unit* (an upper-case code or None).
+
+    - no product -> (None, None): nothing to show, and "select a product" is its own check;
+    - the product has no inventory unit or no qty per unit -> (None, NO_INVENTORY_UNIT);
+    - the line is in the inventory unit -> (1, None): the same figures again (SO 0007 line 3,
+      250 CAN -> 250 CAN). The product's factor counts per SELLING unit, not per this one;
+    - the line is in a unit other than the selling unit, when the product's selling unit is not its
+      inventory unit -> (None, THIRD_UNIT): the factor counts per the selling unit, so it would be
+      multiplied by the wrong number (24 CANS per BOX, but the line is in CASE). CAS has no unit
+      conversions. A product whose selling unit IS its inventory unit (Philgen 616: KG in the
+      master, ordered in PACKS) has no such guard: KG is not what its factor counts per;
+    - otherwise (the selling unit, no unit, or a product with no selling unit) -> (factor, None).
+    """
+    if product is None:
+        return None, None
+    if product.inventory_unit is None or product.inventory_qty_per_unit is None:
+        return None, NO_INVENTORY_UNIT
+    inv_unit = (product.inventory_unit.code or '').strip().upper()
+    if line_unit is not None and line_unit == inv_unit:
+        return Decimal('1'), None
+    selling = product.default_unit_of_measure
+    selling_unit = (selling.code or '').strip().upper() if selling is not None else ''
+    if (line_unit is not None and selling_unit and selling_unit != inv_unit
+            and line_unit != selling_unit):
+        return None, THIRD_UNIT
+    return Decimal(str(product.inventory_qty_per_unit)), None
+
+
+def inventory_rule_message(product, line_unit):
+    """Why a line of *product* in *line_unit* cannot be saved on a Sales Order, or None. The SO form
+    shows the same two sentences (inventoryRule() in sales_orders/form.html)."""
+    _factor, problem = inventory_rule(product, line_unit)
+    if problem == NO_INVENTORY_UNIT:
+        return (f'{product.name} has no Inventory Unit and Inventory Qty per Unit. Set both on the '
+                f'product before using it on a Sales Order.')
+    if problem == THIRD_UNIT:
+        selling = product.default_unit_of_measure.code.strip().upper()
+        inv = product.inventory_unit.code.strip().upper()
+        return (f'{product.name} is sold in {selling} and kept in {inv}; a line in {line_unit} '
+                f'cannot be shown in the inventory unit. Use {selling} or {inv}.')
+    return None
+
+
 class SalesOrder(RowVersioned, db.Model):
     __tablename__ = 'sales_orders'
 
@@ -197,41 +263,20 @@ class SalesOrderItem(db.Model):
     # Owner, 4 Nov 2026 (SO 0004: PACKS on the customer's PO, KG in the company's books) and
     # 5 Nov 2026 ("items that uses different UOM, ei. Cans"): quantity x the product's
     # inventory qty per unit, in the product's inventory unit, at amount / that quantity.
-    # Computed, never stored; the amount is not recomputed from it.
+    # Since 3 Dec 2026 (SO-INV-SAME) a line already in the inventory unit shows the same figures.
+    # Computed, never stored; the amount is not recomputed from it. The rule is inventory_rule()
+    # above. A line still shows blank only on an order saved before it: a product with no
+    # inventory unit (it fills in once the product master has one) or a line in a third unit.
 
     def _line_unit_code(self):
         """The unit this line is sold in, as an upper-case code: the UOM master's code, or the
         typed text when the master is off. None when the line names no unit."""
-        if self.unit_of_measure is not None:
-            code = self.unit_of_measure.code
-        else:
-            code = self.uom_text
-        code = (code or '').strip().upper()
-        return code or None
+        return unit_code(self.unit_of_measure, self.uom_text)
 
     def _inventory_factor(self):
-        """The product's inventory qty per unit when it applies to THIS line, else None:
-        - the product has no inventory unit or no factor -> None;
-        - the line is already in the inventory unit (SO 0005, sold in KG) -> None, a second
-          column would only repeat the first;
-        - the line is in a unit other than the product's own selling unit -> None. The factor
-          counts per that unit (24 CANS per BOX); a line sold by the CASE would be multiplied
-          by the wrong number (Claude's judgment, told to the owner 5 Nov 2026). Except when
-          the product's own unit IS its inventory unit (Philgen 616: KG in the master, ordered
-          in PACKS): KG cannot be what the factor counts per, so there is nothing to guard."""
-        p = self.product
-        if p is None or p.inventory_unit is None or p.inventory_qty_per_unit is None:
-            return None
-        line_unit = self._line_unit_code()
-        inv_unit = (p.inventory_unit.code or '').strip().upper()
-        if line_unit is not None and line_unit == inv_unit:
-            return None
-        selling = p.default_unit_of_measure
-        selling_unit = (selling.code or '').strip().upper() if selling is not None else ''
-        if (line_unit is not None and selling_unit and selling_unit != inv_unit
-                and line_unit != selling_unit):
-            return None
-        return Decimal(str(p.inventory_qty_per_unit))
+        """The factor for THIS line under inventory_rule(), else None."""
+        factor, _problem = inventory_rule(self.product, self._line_unit_code())
+        return factor
 
     @property
     def inventory_quantity(self):

@@ -196,7 +196,8 @@
 {% endif %}
 
 {% include "customers/_quick_add_modal.html" %}
-{% if module_enabled('products') %}{% include "products/_quick_add_modal.html" %}{% endif %}
+{# The box asks for the inventory unit here (SO-INV-SAME, "SO-INV-1 A"). #}
+{% if module_enabled('products') %}{% with pqa_inventory_required = true %}{% include "products/_quick_add_modal.html" %}{% endwith %}{% endif %}
 {% if module_enabled('units_of_measure') %}{% include "units_of_measure/_quick_add_modal.html" %}{% endif %}
 {% include "sales_orders/_delivery_site_quick_add_modal.html" %}
 
@@ -205,7 +206,7 @@
 <script src="{{ url_for('static', filename='search-select.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='customer-form-widgets.js') }}?v=3"></script>
 <script src="{{ url_for('static', filename='customer-quick-add.js') }}?v=2"></script>
-{% if module_enabled('products') %}<script src="{{ url_for('static', filename='product-quick-add.js') }}?v=2"></script>{% endif %}
+{% if module_enabled('products') %}<script src="{{ url_for('static', filename='product-quick-add.js') }}?v=3"></script>{% endif %}
 {% if module_enabled('units_of_measure') %}<script src="{{ url_for('static', filename='uom-quick-add.js') }}?v=1"></script>{% endif %}
 <script src="{{ url_for('static', filename='delivery-site-quick-add.js') }}?v=1"></script>
 <script>
@@ -782,7 +783,10 @@ function rebuildLineDeliverySiteOptions() {
 // The line in the company's inventory unit (COMPANY INVENTORY): qty x the product's
 // inventory qty per unit, in its inventory unit, at amount / that qty, to the centavo --
 // the same figures the server prints (SalesOrderItem.inventory_quantity / _unit_code /
-// _unit_price, and the same three blank cases as SalesOrderItem._inventory_factor).
+// _unit_price). inventoryRule() is sales_orders.models.inventory_rule() and its two
+// messages (SO-INV-SAME, owner 3 Dec 2026: "SO-INV-1 A", "SO-INV-2 A"): a line in the
+// inventory unit shows the same figures; a product with no inventory unit, or a line in a
+// third unit, blocks Save with the message the server would give.
 function lineUnitCode(item) {
     let code = null;
     if (item.uom_id) {
@@ -795,6 +799,24 @@ function lineUnitCode(item) {
     return code || null;
 }
 
+function inventoryRule(item) {
+    // -> {factor, problem}: factor null when nothing can be shown; problem the refusal, or ''.
+    const p = products.find(pp => String(pp.id) === String(item.product_id));
+    if (!p) return { factor: null, problem: '' };
+    const qty = p.inventory_qty_per_unit != null ? parseFloat(p.inventory_qty_per_unit) : null;
+    const invUnit = p.inventory_unit_code ? p.inventory_unit_code.trim().toUpperCase() : '';
+    if (!(qty > 0) || !invUnit) {
+        return { factor: null, problem: `${p.name} has no Inventory Unit and Inventory Qty per Unit. Set both on the product before using it on a Sales Order.` };
+    }
+    const lineUnit = lineUnitCode(item);
+    if (lineUnit && lineUnit === invUnit) return { factor: 1, problem: '' };   // already in it: the same figures
+    const sellingUnit = p.default_uom_code ? p.default_uom_code.trim().toUpperCase() : '';
+    if (lineUnit && sellingUnit && sellingUnit !== invUnit && lineUnit !== sellingUnit) {
+        return { factor: null, problem: `${p.name} is sold in ${sellingUnit} and kept in ${invUnit}; a line in ${lineUnit} cannot be shown in the inventory unit. Use ${sellingUnit} or ${invUnit}.` };
+    }
+    return { factor: qty, problem: '' };
+}
+
 function refreshInventory(id) {
     const item = lineItems.find(i => i.id === id);
     const qEl = document.getElementById(`invq-${id}`);
@@ -803,14 +825,9 @@ function refreshInventory(id) {
     if (!item || !qEl || !uEl || !pEl) return;
     const blank = () => { qEl.textContent = ''; uEl.textContent = ''; pEl.textContent = ''; };
     const p = products.find(pp => String(pp.id) === String(item.product_id));
-    const factor = p && p.inventory_qty_per_unit != null ? parseFloat(p.inventory_qty_per_unit) : null;
-    const invUnit = p && p.inventory_unit_code ? p.inventory_unit_code.trim().toUpperCase() : '';
+    const factor = inventoryRule(item).factor;
     const q = parseFloat(item.quantity);
-    if (!(factor > 0) || !invUnit || !(q > 0)) return blank();
-    const lineUnit = lineUnitCode(item);
-    const sellingUnit = p.default_uom_code ? p.default_uom_code.trim().toUpperCase() : '';
-    if (lineUnit && lineUnit === invUnit) return blank();                    // already in it
-    if (lineUnit && sellingUnit && sellingUnit !== invUnit && lineUnit !== sellingUnit) return blank(); // another unit
+    if (!p || factor == null || !(q > 0)) return blank();
     const invQty = Math.round(q * factor * 10000) / 10000;
     qEl.textContent = invQty.toLocaleString('en-PH', { maximumFractionDigits: 4 });
     uEl.textContent = p.inventory_unit_code;
@@ -865,6 +882,8 @@ function validateForm() {
         const n = i + 1;
         if (!item.product_id) { block(`Line ${n}: select a product.`); return; }
         if (!item.amount || item.amount <= 0) { block(`Line ${n}: enter an amount greater than zero.`); return; }
+        const problem = inventoryRule(item).problem;   // SO-INV-SAME: the server refuses the same line
+        if (problem) { block(`Line ${n}: ${problem}`); return; }
     }
 
     allow();

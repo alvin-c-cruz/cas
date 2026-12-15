@@ -86,7 +86,17 @@ def create():
     form = ProductForm()
     _populate_choices(form)
     is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
-    if form.validate_on_submit():
+    valid = form.validate_on_submit()
+    # The Sales Order's "Add product" box asks for the inventory unit (SO-INV-SAME, owner 3 Dec 2026,
+    # "SO-INV-1 A": an SO line is not saved for a product without one). product-quick-add.js sends
+    # this flag only from that box; the Products page and the other seven boxes leave both optional.
+    if (valid and request.form.get('inventory_unit_required') == '1'
+            and (_int_or_none(form.inventory_unit_id.data) is None
+                 or form.inventory_qty_per_unit.data is None)):
+        form.inventory_unit_id.errors = [*form.inventory_unit_id.errors,   # `list` is a view here
+            'A product used on a Sales Order needs its Inventory Unit and Inventory Qty per Unit.']
+        valid = False
+    if valid:
         p = Product(
             customer_code=(form.customer_code.data or '').strip() or None,
             name=form.name.data.strip(),

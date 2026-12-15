@@ -99,12 +99,16 @@ with app.app_context():
             if not pc:
                 pc = UnitOfMeasure(code='PC', name='Piece', is_active=True)
                 db.session.add(pc); db.session.commit()
+            # P001 is kept in its own unit (PC, 1 per unit), so a Sales Order line of it saves; P002 has no
+            # inventory unit, so the SO form refuses it (SO-INV-SAME, owner 3 Dec 2026, "SO-INV-1 A").
             if not Product.query.filter_by(code='P001').first():
-                for code, name, price in [('P001', 'Widget Standard', '100.00'),
-                                          ('P002', 'Gadget Deluxe', '250.00')]:
+                for code, name, price, kept in [('P001', 'Widget Standard', '100.00', True),
+                                                ('P002', 'Gadget Deluxe', '250.00', False)]:
                     db.session.add(Product(code=code, name=name, is_active=True,
                                            default_unit_of_measure_id=pc.id,
-                                           default_unit_price=Decimal(price)))
+                                           default_unit_price=Decimal(price),
+                                           inventory_unit_id=pc.id if kept else None,
+                                           inventory_qty_per_unit=Decimal('1') if kept else None))
                 db.session.commit()
 
             # A CONFIRMED Sales Order with one product line (open qty = ordered, since

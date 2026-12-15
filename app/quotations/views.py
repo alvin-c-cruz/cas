@@ -368,7 +368,16 @@ def accept(id):
         return redirect(url_for('quotations.view', id=id))
     from app.sales_orders.models import SalesOrder, SalesOrderItem
     from app.sales_orders.views import next_so_number_for  # the branch's own series (2026-09-25)
+    from app.sales_orders.views import so_line_inventory_problem
     from app.branches.models import Branch
+    # The Sales Order's own line rule (SO-INV-SAME, owner 3 Dec 2026: "SO-INV-1 A", "SO-INV-2 A"):
+    # no SO line for a product without an inventory unit, or in a third unit. Refused here, before
+    # anything is written, so the quotation stays 'sent' and can be accepted once the product is set.
+    for qi in q.line_items:
+        problem = so_line_inventory_problem(qi.product_id, qi.unit_of_measure_id, qi.uom_text)
+        if problem:
+            flash(f'Line {qi.line_number}: {problem}', 'error')
+            return redirect(url_for('quotations.view', id=id))
     try:
         so_order_date = ph_now().date()
         so_branch = db.session.get(Branch, q.branch_id)

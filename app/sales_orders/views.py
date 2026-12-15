@@ -15,7 +15,7 @@ from flask_login import login_required, current_user
 from app import db
 from app.sales_orders.models import (
     SalesOrder, SalesOrderItem, SIGNATORY_FIELDS, SIGNATORY_ROLES,
-    next_so_signatories_for)
+    next_so_signatories_for, unit_code, inventory_rule_message)
 from app.common.signatories import assign as assign_signatories
 from app.branches.models import Branch
 from app.sales_orders.forms import SalesOrderForm, SalesOrderAmendForm
@@ -152,7 +152,24 @@ def _assign_so_line_fields(so, item, d, idx):
     item.delivery_date = _so_line_date(d.get('delivery_date'))
     item.delivery_site_id = _so_line_delivery_site_id(so, d.get('delivery_site_id'))
     item.calculate_amounts()
+    problem = so_line_inventory_problem(product_id, item.unit_of_measure_id, item.uom_text)
+    if problem:
+        raise ValueError(f'Line {idx}: {problem}')
     return True
+
+
+def so_line_inventory_problem(product_id, uom_id, uom_text):
+    """Why a Sales Order line of this product, in this unit, cannot be saved, or None
+    (SO-INV-SAME: "SO-INV-1 A", "SO-INV-2 A", owner 3 Dec 2026; the rule is
+    sales_orders.models.inventory_rule). Looks the product and unit up itself: a line being
+    built is not yet in the session, so its relationships are not loaded. Also used when a
+    quotation becomes a Sales Order (quotations.views.accept)."""
+    from app.products.models import Product
+    from app.units_of_measure.models import UnitOfMeasure
+    with db.session.no_autoflush:
+        product = db.session.get(Product, product_id) if product_id else None
+        uom = db.session.get(UnitOfMeasure, uom_id) if uom_id else None
+    return inventory_rule_message(product, unit_code(uom, uom_text))
 
 
 #: Header fields captured in the audit trail on edit and amend. `notes` and the
