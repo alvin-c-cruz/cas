@@ -926,11 +926,19 @@ def amend(id):
     if request.method == 'POST':
         submitted_lines, line_items_error = read_posted_lines(request.form)
 
-    # On a refusal the form re-renders the RAW submission so the user does not
-    # lose their edits -- except when that submission is the thing being refused,
+    # On a refusal the form re-renders the submission so the user does not lose
+    # their edits -- except when that submission is the thing being refused,
     # where the stored lines are the only usable starting point.
+    #
+    # Through restore_posted_lines, like create() and edit(), NOT the raw
+    # submitted_lines: the form posts a line's unit as `uom_id`, and its rows pick
+    # the unit from `unit_of_measure_id`. Handed the raw rows, every line opened on
+    # "--" after a refusal (a reason under 10 characters, a conflict, a line
+    # check), and the next submit stored no unit. Philgen PO 01342 Rev 2 lost SACKS
+    # that way (PO-AMEND-UOM, 25 Nov 2026). submitted_lines itself stays raw: it is
+    # what the validator and the applier read.
     restore_items = (stored_items if request.method == 'GET' or line_items_error
-                     else submitted_lines)
+                     else restore_posted_lines(request.form['line_items']))
 
     def _render():
         return render_template('purchase_orders/form.html', form=form, po=po,

@@ -509,12 +509,17 @@ def edit(id):
     submitted_lines, line_items_error = [], None
     if request.method == 'POST':
         submitted_lines, line_items_error = _read_posted_lines()
-    # A refusal re-renders the RAW submission so the user keeps their edits --
+    # A refusal re-renders the submission so the user keeps their edits --
     # except when that submission is the thing being refused, where the stored
     # lines are the only usable starting point. An empty grid on screen is what
     # invites the next empty Update.
+    # Through restore_posted_lines, not the raw rows: they carry the unit as
+    # `uom_id` and the page reads `unit_of_measure_id`, so every unit opened on
+    # "--" and the next save dropped it (PO-AMEND-UOM, 8 Dec 2026). The same in
+    # amend() and request_amendment() below.
     restore = ([li.to_dict() for li in pr.line_items]
-               if request.method == 'GET' or line_items_error else submitted_lines)
+               if request.method == 'GET' or line_items_error
+               else restore_posted_lines(request.form['line_items']))
 
     if line_items_error:
         flash(line_items_error, 'error')
@@ -647,11 +652,14 @@ def amend(id):
     if request.method == 'POST':
         submitted_lines, line_items_error = _read_posted_lines()
 
-    # On a refusal re-render the RAW submission so the user keeps their edits --
+    # On a refusal re-render the submission so the user keeps their edits --
     # except when that submission is the thing being refused, where the stored
-    # lines are the only usable starting point.
+    # lines are the only usable starting point. Through restore_posted_lines (the
+    # unit key the page reads; see edit()); submitted_lines stays raw for the
+    # validator and the applier.
     restore = ([li.to_dict() for li in pr.line_items]
-               if request.method == 'GET' or line_items_error else submitted_lines)
+               if request.method == 'GET' or line_items_error
+               else restore_posted_lines(request.form['line_items']))
 
     def _render():
         return render_template('purchase_requests/form.html', form=form, pr=pr,
@@ -1224,8 +1232,10 @@ def request_amendment(id):
     if request.method == 'POST':
         submitted_lines, line_items_error = _read_posted_lines()
 
+    # Through restore_posted_lines (the unit key the page reads; see edit()).
     restore = (current_lines(pr)
-               if request.method == 'GET' or line_items_error else submitted_lines)
+               if request.method == 'GET' or line_items_error
+               else restore_posted_lines(request.form['line_items']))
 
     def _render():
         return render_template('purchase_requests/form.html',
