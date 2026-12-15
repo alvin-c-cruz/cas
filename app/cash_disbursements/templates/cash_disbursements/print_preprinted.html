@@ -168,22 +168,15 @@
   <div class="pp-margin-guide screen-only" style="right:48px;"></div>
   {# Values only — the pre-printed stock supplies every label/header. #}
   {% set date_fmt = date_formats[layout.dateFormat] %}
-  {# check_payee is read LIVE from the vendor, unlike vendor_name beside it, which the
-     CDV snapshots. So editing a vendor's payee name changes what a REPRINT of an already
-     posted voucher shows.
-
-     That is DELIBERATE, and settled -- do not "fix" it into a snapshot column without
-     asking. Raised with the owner 2026-09-06 as a possible BIR-permanence gap; his
-     ruling: the check payee name is not material to a BIR examination, and a payee
-     differing from the vendor name is rare to begin with. Snapshotting it would cost a
-     column plus a migration on every client instance to protect something the examiner
-     does not look at.
-
-     This note sits above the block, not inside it: a Jinja comment is not legal within a
-     set-expression, and writing the comment delimiters inline would close this one early. #}
-  {# The cheque payee: the voucher's own (plan 2.3), else the vendor's live alias (a voucher
-     saved before 2.3). Blank whenever it is the payee's own name, and its label goes with it
-     (owner, 12 Nov 2026: "PNT B"). #}
+  {# The cheque payee is the VOUCHER's own, kept on the CDV since plan 2.3 (14 Nov 2026; owner, 28 Oct 2026: "the CDV
+     should have option to change the Payee of the check in the CDV. the default will come from the maintenance"), so
+     editing a vendor's Check Payee Name later does not change a reprint. That replaced the earlier ruling (6 Sep 2026)
+     that this field be read live from the vendor. The migration chqpay_0001 filled every cheque CDV, so the fallback
+     to the vendor's live alias below is reached only by a CDV that is not paid by cheque (it stores no payee).
+     Owner, 25 Nov 2026 (CHQ-PAYEE): "user may change the name in check via the CV interface. the vendor master data
+     has the default." Pinned by tests/integration/test_cdv_cheque_payee.py::TestALaterMasterChange.
+     Blank whenever it is the payee's own name, and its label goes with it (owner, 12 Nov 2026: "PNT B").
+     This note sits above the block, not inside it: a Jinja comment is not legal within a set-expression. #}
   {% set cp = (cdv.check_payee_name or '')|trim or (((cdv.vendor.check_payee_name or '')|trim) if cdv.vendor else '') %}
   {% set cp = '' if cp == (cdv.vendor_name or '')|trim else cp %}
   {% set field_values = {

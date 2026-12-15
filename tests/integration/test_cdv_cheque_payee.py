@@ -214,6 +214,66 @@ class TestPrinting:
         assert m.group(1).strip() == expected
 
 
+def _posted(cdv):
+    """Mark a saved CV posted, as 1399E is: the voucher prints only once posted (cd_print_access's default).
+    Only the status matters to the prints read here, as in _make_cdv below."""
+    cdv.status = 'posted'
+    db.session.commit()
+    return cdv
+
+
+class TestALaterMasterChange:
+    """CHQ-PAYEE (work order 2026-11-25-cheque-payee-on-the-cv.md, owner 25 Nov 2026: "user may change the name in
+    check via the CV interface. the vendor master data has the default"). As on Philgen CDV 1399E: V224's Check Payee
+    Name was set to ANISSA THERESE V. TANG, the CV was saved, and V224 was set back to RAMIL BORJA. Every place that
+    shows the CV's cheque payee still shows ANISSA; a typed name survives a later alias change too."""
+
+    @pytest.fixture
+    def borja(self, db_session):
+        v = Vendor(code='V224T', name='RAMIL BORJA', check_payee_name='ANISSA THERESE V. TANG', is_active=True)
+        db_session.add(v); db_session.commit()
+        return v
+
+    def _shown(self, client, cdv):
+        """(cheque print payee, voucher print Check Payee line, view page's Pay to) for a saved CV."""
+        from app.cash_disbursements.check_layout import get_layout
+        from app.cash_disbursements.views import _build_check_values
+        from app.settings import AppSettings
+        db.session.expire_all()
+        cdv = db.session.get(CashDisbursementVoucher, cdv.id)
+        cheque = _build_check_values(cdv, get_layout())[0]['payee']
+        AppSettings.set_setting('cd_print_form', 'preprinted'); db.session.commit()
+        voucher = re.search(r'data-el="check_payee"[^>]*>([^<]*)<',
+                            client.get(f'/cash-disbursements/{cdv.id}/print').get_data(as_text=True)).group(1).strip()
+        page = client.get(f'/cash-disbursements/{cdv.id}').get_data(as_text=True)
+        pay_to = re.search(r'Pay to \(on cheque\)</span>\s*<span>\s*([^<]+?)\s*</span>', page)
+        return cheque, voucher, pay_to.group(1) if pay_to else None
+
+    def test_the_default_taken_at_save_stays_after_the_master_is_set_back(
+            self, client, db_session, admin_user, main_branch, accounts, borja):
+        _open(client, main_branch)
+        _post(client, accounts, f'vendor:{borja.id}', check_payee='')          # the box left as the form filled it
+        cdv = _posted(_cdv())
+        assert self._shown(client, cdv) == ('ANISSA THERESE V. TANG',) * 3
+        borja.check_payee_name = 'RAMIL BORJA'                                  # the master set back
+        db_session.commit()
+        assert self._shown(client, cdv) == ('ANISSA THERESE V. TANG',) * 3
+
+    def test_a_typed_name_stays_whatever_the_master_says_later(
+            self, client, db_session, admin_user, main_branch, accounts, borja):
+        borja.check_payee_name = None
+        db_session.commit()
+        _open(client, main_branch)
+        _post(client, accounts, f'vendor:{borja.id}', check_payee='ANISSA THERESE V. TANG')
+        cdv = _posted(_cdv())
+        for later in ('CASH', 'RAMIL BORJA', None):
+            borja.check_payee_name = later
+            db_session.commit()
+            assert self._shown(client, cdv) == ('ANISSA THERESE V. TANG',) * 3, later
+        db_session.refresh(borja)
+        assert borja.name == 'RAMIL BORJA'
+
+
 def _make_cdv(db_session, branch, accounts, vendor, number='PRN-1', check_payee_name=None):
     from datetime import date
     from decimal import Decimal
