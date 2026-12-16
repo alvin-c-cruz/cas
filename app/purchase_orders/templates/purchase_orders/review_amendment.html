@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{# PO-CR (owner, 16 Dec 2026): the approver's view of one change request. The twin
+   of purchase_requests/review_amendment.html, plus a header table, because a PO
+   request also carries the header (PO-CR-1 A). #}
+{% block title %}Change Request — PO {{ po.po_number }}{% endblock %}
+{% block page_title %}Change Request — PO {{ po.po_number }}{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <h1>Change Request — PO {{ po.po_number }}</h1>
+  <div>
+    <a href="{{ url_for('purchase_orders.view', id=po.id) }}" class="btn btn-secondary btn-sm">Back</a>
+  </div>
+</div>
+
+<div class="card"><div class="card-body">
+  <div class="detail-grid">
+    <div><strong>Requested by:</strong> {{ req.requested_by.username }}</div>
+    <div><strong>Requested on:</strong> {{ req.created_at.strftime('%b %d, %Y %H:%M') }}</div>
+    <div><strong>Branch:</strong> {{ req.branch.code if req.branch else '—' }}</div>
+    <div><strong>Order status:</strong> {{ po.status|upper }}</div>
+    <div><strong>Vendor:</strong> {{ po.vendor_name }}</div>
+  </div>
+</div></div>
+
+<div class="card"><div class="card-body">
+  <h3>Requester's reason</h3>
+  <blockquote class="quote-block">{{ req.request_reason }}</blockquote>
+  <small class="form-text">Carried onto the revision record verbatim if approved.</small>
+</div></div>
+
+<div class="card"><div class="card-body">
+  <h3>Proposed changes <small class="form-text">approved version &rarr; proposed</small></h3>
+  {% if change_count == 0 %}
+    <p class="text-muted">This request proposes no change to the order.</p>
+  {% else %}
+  {% if header_rows %}
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr><th>Field</th><th>Now</th><th>Proposed</th></tr></thead>
+      <tbody>
+        {% for h in header_rows %}
+        <tr>
+          <td>{{ h.label }}</td>
+          <td><span class="diff-old">{{ h.before or '—' }}</span></td>
+          <td><span class="diff-new">{{ h.after or '—' }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if rows|selectattr('kind', 'ne', 'unchanged')|list %}
+  <div class="table-responsive">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th><th>Change</th><th>Product</th><th>Description</th><th>Qty</th><th>UOM</th>
+          <th class="text-right">Unit Price</th><th class="text-right">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td>
+            {% if r.kind == 'modified' %}<span class="badge badge-warning">MODIFIED</span>
+            {% elif r.kind == 'added' %}<span class="badge badge-active">ADDED</span>
+            {% elif r.kind == 'removed' %}<span class="badge badge-inactive">REMOVED</span>
+            {% else %}<span class="text-muted">—</span>{% endif %}
+          </td>
+          {% for f in ['product_name', 'description', 'quantity', 'uom_label', 'unit_price', 'amount'] %}
+          <td{% if f in ['unit_price', 'amount'] %} class="text-right"{% endif %}>
+            {% if r.kind == 'added' %}
+              <span class="diff-new">{{ r.after[f] or '—' }}</span>
+            {% elif r.kind == 'removed' %}
+              <span class="diff-old">{{ r.before[f] or '—' }}</span>
+            {% elif f in r.changed %}
+              <span class="diff-old">{{ r.before[f] or '—' }}</span>
+              <span class="text-muted">&rarr;</span>
+              <span class="diff-new">{{ r.after[f] or '—' }}</span>
+            {% else %}
+              <span class="text-muted">{{ (r.after or r.before)[f] or '—' }}</span>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <small class="form-text">Unchanged fields are dimmed so only real differences stand out.</small>
+  {% endif %}
+  {% endif %}
+</div></div>
+
+{% if req.is_pending %}
+<div class="card"><div class="card-body">
+  <div class="form-actions">
+    {# Two separate forms, each with its own CSRF token. No JS confirm() -- house
+       rule; the button text and the note below carry the warning instead. #}
+    <form method="POST" style="display:inline"
+          action="{{ url_for('purchase_orders.approve_amendment', req_id=req.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-primary">Approve &amp; Apply</button>
+    </form>
+    <form method="POST" style="display:inline"
+          action="{{ url_for('purchase_orders.reject_amendment', req_id=req.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-secondary">Reject</button>
+    </form>
+  </div>
+  <small class="form-text">
+    Approving appends a new revision to Purchase Order {{ po.po_number }}; its number and
+    status do not change. Rejecting leaves the order completely untouched.
+  </small>
+</div></div>
+{% else %}
+<div class="card"><div class="card-body">
+  <div class="alert alert-info">
+    {# ONE child -- see the flex note in production_runs/detail.html. #}
+    <div>
+    This request was <strong>{{ req.status }}</strong>
+    {%- if req.reviewed_by %} by {{ req.reviewed_by.username }}{% endif %}
+    {%- if req.reviewed_at %} on {{ req.reviewed_at.strftime('%b %d, %Y %H:%M') }}{% endif %}.
+    {%- if req.applied_revision_number is not none %}
+    Applied as Revision {{ req.applied_revision_number }}.
+    {%- endif %}
+    </div>
+  </div>
+  {% if req.review_notes %}<p><strong>Notes:</strong> {{ req.review_notes }}</p>{% endif %}
+</div></div>
+{% endif %}
+
+{% endblock %}

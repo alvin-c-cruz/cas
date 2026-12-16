@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Amend' if amend_mode else ('Edit' if po else 'Enter') }} Purchase Order{% endblock %}
-{% block page_title %}{{ 'Amend' if amend_mode else ('Edit' if po else 'Enter') }} Purchase Order{% endblock %}
+{% block title %}{{ 'Request a Change to' if request_mode else ('Amend' if amend_mode else ('Edit' if po else 'Enter')) }} Purchase Order{% endblock %}
+{% block page_title %}{{ 'Request a Change to' if request_mode else ('Amend' if amend_mode else ('Edit' if po else 'Enter')) }} Purchase Order{% endblock %}
 {% block content %}
 {# The three stylesheets the AP/SI/PR line-item convention depends on. This form
    loaded NONE of them, which is why its pickers were raw <select>s: without
@@ -15,7 +15,7 @@
    named lineItemsTable rather than the old po-private lineTable. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='accounts_payable_form.css') }}?v=12">
 <div class="page-header">
-  <h1>{{ 'Amend' if amend_mode else ('Edit' if po else 'Enter') }} Purchase Order</h1>
+  <h1>{{ 'Request a Change to' if request_mode else ('Amend' if amend_mode else ('Edit' if po else 'Enter')) }} Purchase Order</h1>
   <a href="{{ url_for('purchase_orders.list_po') }}" class="btn btn-secondary btn-sm">Back to list</a>
 </div>
 
@@ -34,8 +34,8 @@
    and changing them is outside this task. See
    tests/integration/test_po_amend_ui.py::TestTheServerSideRefusalIsReachableInABrowser,
    whose control test pins that create/draft-edit are unchanged. #}
-<form method="POST" id="poForm" enctype="multipart/form-data"{% if amend_mode %} novalidate{% endif %}
-      action="{% if amend_mode %}{{ url_for('purchase_orders.amend', id=po.id) }}{% elif po %}{{ url_for('purchase_orders.edit', id=po.id) }}{% else %}{{ url_for('purchase_orders.create') }}{% endif %}">
+<form method="POST" id="poForm" enctype="multipart/form-data"{% if amend_mode or request_mode %} novalidate{% endif %}
+      action="{% if request_mode %}{{ url_for('purchase_orders.request_amendment', id=po.id) }}{% elif amend_mode %}{{ url_for('purchase_orders.amend', id=po.id) }}{% elif po %}{{ url_for('purchase_orders.edit', id=po.id) }}{% else %}{{ url_for('purchase_orders.create') }}{% endif %}">
   {{ form.hidden_tag() }}
   {# Starts EMPTY, not "[]". The submit serialiser at the bottom of the page fills
      it, but that script waits for the whole product list; a save clicked before
@@ -64,7 +64,7 @@
           {# An amendment revises an order, it does not renumber it -- amend() already
              declines to reassign po_number, so an editable box would silently discard
              whatever the user typed. #}
-          {% if amend_mode %}{{ form.po_number(class="form-control", readonly=true) }}
+          {% if amend_mode or request_mode %}{{ form.po_number(class="form-control", readonly=true) }}
           {% else %}{{ form.po_number(class="form-control") }}{% endif %}</div>
         <div class="form-group">{{ form.order_date.label(class='form-label') }} {{ form.order_date(class="form-control") }}</div>
         <div class="form-group">{{ form.expected_date.label(class='form-label') }} {{ form.expected_date(class="form-control") }}</div>
@@ -189,6 +189,22 @@
     </div>
   </div></div>
 
+  {% if request_mode %}
+  {# PO-CR (owner, 16 Dec 2026): a staff member ASKS. Nothing on the order changes
+     until an approver approves the request; request_amendment() flashes
+     form.errors, so -- as in amend mode -- no per-field errors here. #}
+  <div class="card"><div class="card-body">
+    <div class="alert alert-info">
+      This Purchase Order is approved. Your change goes to an approver; the order
+      changes only if they approve it.
+    </div>
+    <div class="form-group">
+      {{ form.request_reason.label }} <span class="required">*</span>
+      {{ form.request_reason(class="form-control", rows=2) }}
+    </div>
+  </div></div>
+  {% endif %}
+
   {% if amend_mode %}
   {# amend() flashes form.errors on a failed validation POST -- that flash is the
      SINGLE channel for an amend_reason refusal. Do NOT also render per-field
@@ -207,7 +223,7 @@
   {% if not po %}{% include 'attachments/_create_queue.html' %}{% endif %}
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">{{ 'Update' if po else 'Save' }}</button>
+    <button type="submit" class="btn btn-primary">{{ 'Submit Request' if request_mode else ('Update' if po else 'Save') }}</button>
     <a href="{{ url_for('purchase_orders.list_po') }}" class="btn btn-secondary">Cancel</a>
   </div>
 </form>

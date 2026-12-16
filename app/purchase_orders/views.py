@@ -16,7 +16,8 @@ from app.purchase_orders.models import (
     PurchaseOrder, PurchaseOrderItem, next_po_number_for, next_po_signatories_for,
     group_lines_by_description, grouped_lines_for_overlay, overlay_rows,
     NOTHING_FOLLOWS)
-from app.purchase_orders.forms import PurchaseOrderForm, PurchaseOrderAmendForm
+from app.purchase_orders.forms import (PurchaseOrderForm, PurchaseOrderAmendForm,
+                                       PurchaseOrderAmendmentRequestForm)
 from app.purchase_orders.preprinted_layout import (
     COLUMN_LABELS, FIELD_LABELS, get_layout, save_layout, sanitize_layout)
 from app.common.form_restore import read_posted_lines, restore_posted_lines
@@ -415,6 +416,66 @@ def _revision_panel_rows(po):
     } for r in revisions]
 
 
+def _apply_po_amendment(po, values, lines):
+    """THE applier for an approved order's amendment (PO-CR, 16 Dec 2026).
+
+    amend() and an approved change request (amendment_service.apply_request) both
+    run it, so the two can never disagree about what an amendment writes -- the
+    requisition's request flow is built on the same rule. `values` holds the
+    header as Python values (amendment_service.header_values); `lines` the
+    submitted line dicts, already through validate_amendment.
+
+    Raises ValueError on a refusal; the caller rolls back, which undoes the line
+    changes too.
+    """
+    vendor = db.session.get(Vendor, values.get('vendor_id') or 0)
+    if not vendor:
+        raise ValueError('Selected vendor not found.')
+    # po_number is deliberately NOT reassigned (an amendment revises an order, it
+    # does not renumber it) -- but order_date is an ordinary editable field and
+    # must not be silently discarded.
+    po.order_date = values.get('order_date')
+    po.expected_date = values.get('expected_date') or None
+    po.vendor_id = vendor.id
+    po.vendor_name = vendor.name
+    po.vendor_tin = vendor.tin
+    po.vendor_address = vendor.address
+    po.vat_treatment = values.get('vat_treatment')
+    po.currency = values.get('currency')
+    po.payment_terms = values.get('payment_terms')
+    po.reference = values.get('reference') or None
+    po.purpose = values.get('purpose') or None
+    po.notes = values.get('notes') or ''
+    for _sig in PurchaseOrderForm.SIGNATORY_FIELDS:
+        setattr(po, _sig, (values.get(_sig) or '').strip() or None)
+    po.requested_by = (values.get('requested_by') or '').strip() or None
+
+    # UPDATE IN PLACE -- do NOT delete-and-rebuild the way edit() does.
+    # See _apply_amended_po_lines: a rebuild strands every
+    # ReceivingReportItem.purchase_order_item_id, silently.
+    # exclude_po_id is genuinely load-bearing HERE, unlike on edit():
+    # this path updates in place, so without it the order's own lines
+    # count against the requisition ceiling and any amendment of a
+    # fully-pulled line is refused.
+    _apply_amended_po_lines(po, lines, branch_id=po.branch_id, exclude_po_id=po.id)
+    db.session.flush()
+    db.session.expire(po, ['line_items'])
+    po.calculate_totals()
+
+    # An amendment may not leave the order in a shape approve() would
+    # have refused. Checked on the RESULT, through approve()'s own
+    # predicate, rather than by re-deriving the rule from the submitted
+    # payload: the payload is a list of dicts and the rule is about
+    # PurchaseOrderItem rows, and a second hand-written spelling of a
+    # rule is exactly what let this hole through the first time.
+    if not po.has_approvable_line():
+        raise ValueError(
+            'A Purchase Order must keep at least one line with a unit '
+            'price and an amount. This amendment would leave none.')
+
+    _refresh_source_requisitions(po)
+
+
 def _active_vendors():
     return Vendor.query.filter_by(is_active=True).order_by(Vendor.name).all()
 
@@ -750,7 +811,13 @@ def view(id):
                            po_print_form=AppSettings.get_setting('po_print_form', 'current'),
                            po_print_access=AppSettings.get_setting('po_print_access',
                                                                    'approved_only'),
-                           revisions=_revision_panel_rows(po))
+                           revisions=_revision_panel_rows(po),
+                           pending_amendment=_pending_amendment_for(po))
+
+
+def _pending_amendment_for(po):
+    from app.purchase_orders.amendment_service import pending_request_for
+    return pending_request_for(po.id)
 
 
 @purchase_orders_bp.route('/purchase-orders/<int:id>/edit', methods=['GET', 'POST'])
@@ -974,53 +1041,12 @@ def amend(id):
                 'po_number', 'order_date', 'vendor_name',
                 'subtotal', 'vat_amount', 'total_amount', 'status'])
 
-            # po_number is deliberately NOT reassigned (an amendment revises an
-            # order, it does not renumber it) -- but order_date is an ordinary
-            # editable field and must not be silently discarded.
-            po.order_date = form.order_date.data
-            po.expected_date = form.expected_date.data or None
-            po.vendor_id = vendor.id
-            po.vendor_name = vendor.name
-            po.vendor_tin = vendor.tin
-            po.vendor_address = vendor.address
-            po.vat_treatment = form.vat_treatment.data
-            po.currency = form.currency.data
-            po.payment_terms = form.payment_terms.data
-            po.reference = form.reference.data or None
-            po.purpose = form.purpose.data or None
-            po.notes = form.notes.data or ''
-            for _sig in PurchaseOrderForm.SIGNATORY_FIELDS:
-                setattr(po, _sig, (getattr(form, _sig).data or '').strip() or None)
-            po.requested_by = (form.requested_by.data or '').strip() or None
-
-            # UPDATE IN PLACE -- do NOT delete-and-rebuild the way edit() does.
-            # See _apply_amended_po_lines: a rebuild strands every
-            # ReceivingReportItem.purchase_order_item_id, silently.
-            # exclude_po_id is genuinely load-bearing HERE, unlike on edit():
-            # this path updates in place, so without it the order's own lines
-            # count against the requisition ceiling and any amendment of a
-            # fully-pulled line is refused.
-            _apply_amended_po_lines(po, submitted_lines, branch_id=po.branch_id,
-                                    exclude_po_id=po.id)
-            db.session.flush()
-            db.session.expire(po, ['line_items'])
-            po.calculate_totals()
-
-            # An amendment may not leave the order in a shape approve() would
-            # have refused. Checked on the RESULT, through approve()'s own
-            # predicate, rather than by re-deriving the rule from the submitted
-            # payload: the payload is a list of dicts and the rule is about
-            # PurchaseOrderItem rows, and a second hand-written spelling of a
-            # rule is exactly what let this hole through the first time.
-            # Raising routes it through the ValueError handler below, whose
-            # rollback undoes both the line changes and claim_version's version
-            # bump, leaving the PO byte-identical.
-            if not po.has_approvable_line():
-                raise ValueError(
-                    'A Purchase Order must keep at least one line with a unit '
-                    'price and an amount. This amendment would leave none.')
-
-            _refresh_source_requisitions(po)
+            # The shared applier (PO-CR): an approved change request runs the
+            # very same code. A ValueError from it routes through the handler
+            # below, whose rollback undoes both the line changes and
+            # claim_version's version bump, leaving the PO byte-identical.
+            from app.purchase_orders.amendment_service import header_from_form, header_values
+            _apply_po_amendment(po, header_values(header_from_form(form)), submitted_lines)
 
             rev = write_revision(po, current_user.id,
                                  reason=(form.amend_reason.data or '').strip())
@@ -1521,3 +1547,169 @@ def export_csv_route():
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')
     return export_to_csv(data=rows, columns=_EXPORT_COLUMNS, headers=_EXPORT_HEADERS,
                          filename=f'purchase_orders_{timestamp}.csv')
+
+
+# ── change requests (PO-CR, owner 16 Dec 2026) ────────────────────────────────
+# "use the change request like the PR for PO". Staff ASK; an approver applies or
+# rejects. Mirrors purchase_requests' request_amendment / review_amendment /
+# approve_amendment / reject_amendment, route for route.
+
+@purchase_orders_bp.route('/purchase-orders/<int:id>/request-amendment',
+                          methods=['GET', 'POST'])
+@login_required
+def request_amendment(id):
+    """Staff propose a change to an approved order; an approver decides."""
+    from app.purchase_orders.amendment_service import (
+        AmendmentRequestError, create_request, current_lines, header_from_form,
+        pending_request_for)
+    gate = _role_gate()          # admits staff -- deliberately NOT the approve-level rule
+    if gate:
+        return gate
+    po = _get_po_or_404(id)
+    if po.status == 'draft':
+        flash('A draft Purchase Order is edited, not amended.', 'error')
+        return redirect(url_for('purchase_orders.view', id=po.id))
+    if po.status not in PurchaseOrder.AMEND_STATUSES:
+        flash('A Purchase Order with status "%s" cannot be amended.' % po.status, 'error')
+        return redirect(url_for('purchase_orders.view', id=po.id))
+    if pending_request_for(po.id) is not None:
+        flash('This Purchase Order already has a change request awaiting review.', 'error')
+        return redirect(url_for('purchase_orders.view', id=po.id))
+
+    form = PurchaseOrderAmendmentRequestForm(obj=po)
+    vendors = _active_vendors()
+    form.set_vendor_choices(vendors)
+
+    submitted_lines, line_items_error = [], None
+    if request.method == 'POST':
+        submitted_lines, line_items_error = read_posted_lines(request.form)
+    restore_items = (current_lines(po) if request.method == 'GET' or line_items_error
+                     else restore_posted_lines(request.form['line_items']))
+
+    def _render():
+        return render_template('purchase_orders/form.html', form=form, po=po,
+                               request_mode=True, line_items=restore_items,
+                               vendors=vendors, **_common_form_ctx())
+
+    if line_items_error:
+        flash(line_items_error, 'error')
+        return _render()
+
+    if form.validate_on_submit():
+        if not db.session.get(Vendor, form.vendor_id.data or 0):
+            flash('Selected vendor not found.', 'error')
+            return _render()
+        try:
+            req = create_request(po, current_user, form.request_reason.data,
+                                 header_from_form(form), submitted_lines)
+            db.session.commit()
+        except AmendmentRequestError as e:
+            db.session.rollback()
+            flash(str(e), 'error')
+            return _render()
+        except Exception as e:
+            db.session.rollback()
+            log_exception(e, severity='ERROR', module='purchase_orders.request_amendment')
+            flash('An error occurred while filing the request. Please try again.', 'error')
+            return _render()
+        # action='amend_request': an auditor must be able to separate ASKING to
+        # amend from actually amending.
+        log_audit(module='purchase_orders', action='amend_request',
+                  record_id=po.id, record_identifier=po.po_number,
+                  notes='Change requested by %s (request %s)'
+                        % (current_user.username, req.id))
+        flash('Change request submitted for Purchase Order "%s". '
+              'An approver will review it.' % po.po_number, 'success')
+        return redirect(url_for('purchase_orders.view', id=po.id))
+    elif request.method == 'POST':
+        for field_errors in form.errors.values():
+            for message in field_errors:
+                flash(message, 'error')
+    return _render()
+
+
+def _get_amendment_request_or_404(req_id):
+    """A request within the user's accessible branches -- 404 otherwise."""
+    from app.purchase_orders.amendment_models import PurchaseOrderAmendmentRequest
+    from app.users.utils import get_accessible_branches
+    req = db.get_or_404(PurchaseOrderAmendmentRequest, req_id)
+    if req.branch_id not in {b.id for b in get_accessible_branches(current_user)}:
+        abort(404)
+    return req
+
+
+def _refuse_non_approver():
+    flash('Only an approver (accountant/admin) can review change requests '
+          'for Purchase Orders.', 'error')
+    return redirect(url_for('purchase_orders.list_po'))
+
+
+@purchase_orders_bp.route('/purchase-orders/amendment-requests/<int:req_id>')
+@login_required
+def review_amendment(req_id):
+    """Approver's before/after view of one request."""
+    from app.purchase_orders.amendment_service import (
+        change_count, current_lines, diff_header, diff_lines, header_of)
+    if not _has_approve_level_role():
+        return _refuse_non_approver()
+    req = _get_amendment_request_or_404(req_id)
+    po = db.session.get(PurchaseOrder, req.purchase_order_id)
+    header_rows = diff_header(header_of(po), req.proposed_header())
+    rows = diff_lines(current_lines(po), req.proposed_lines())
+    return render_template('purchase_orders/review_amendment.html', req=req, po=po,
+                           header_rows=header_rows, rows=rows,
+                           change_count=change_count(header_rows, rows))
+
+
+@purchase_orders_bp.route('/purchase-orders/amendment-requests/<int:req_id>/approve',
+                          methods=['POST'])
+@login_required
+def approve_amendment(req_id):
+    from app.purchase_orders.amendment_service import AmendmentRequestError, apply_request
+    if not _has_approve_level_role():
+        return _refuse_non_approver()
+    req = _get_amendment_request_or_404(req_id)
+    try:
+        rev = apply_request(req, current_user)
+        db.session.commit()
+    except AmendmentRequestError as e:
+        db.session.rollback()
+        flash(str(e), 'error')
+        return redirect(url_for('purchase_orders.review_amendment', req_id=req_id))
+    except Exception as e:
+        db.session.rollback()
+        log_exception(e, severity='ERROR', module='purchase_orders.approve_amendment')
+        flash('An error occurred while applying the change. Please try again.', 'error')
+        return redirect(url_for('purchase_orders.review_amendment', req_id=req_id))
+    po = db.session.get(PurchaseOrder, req.purchase_order_id)
+    log_audit(module='purchase_orders', action='amend', record_id=po.id,
+              record_identifier=f'{po.po_number} - {po.vendor_name}',
+              notes='Amended to Rev %s via change request %s from %s'
+                    % (rev.revision_number, req.id, req.requested_by.username))
+    flash('Purchase Order "%s" amended (Rev %s).' % (po.po_number, rev.revision_number),
+          'success')
+    return redirect(url_for('purchase_orders.view', id=po.id))
+
+
+@purchase_orders_bp.route('/purchase-orders/amendment-requests/<int:req_id>/reject',
+                          methods=['POST'])
+@login_required
+def reject_amendment(req_id):
+    from app.purchase_orders.amendment_service import AmendmentRequestError, reject_request
+    if not _has_approve_level_role():
+        return _refuse_non_approver()
+    req = _get_amendment_request_or_404(req_id)
+    try:
+        reject_request(req, current_user, request.form.get('review_notes'))
+        db.session.commit()
+    except AmendmentRequestError as e:
+        db.session.rollback()
+        flash(str(e), 'error')
+        return redirect(url_for('purchase_orders.review_amendment', req_id=req_id))
+    po = db.session.get(PurchaseOrder, req.purchase_order_id)
+    log_audit(module='purchase_orders', action='reject', record_id=po.id,
+              record_identifier=po.po_number,
+              notes='Change request %s rejected' % req.id)
+    flash('Change request for "%s" rejected. The Purchase Order is unchanged.'
+          % po.po_number, 'success')
+    return redirect(url_for('purchase_orders.view', id=po.id))

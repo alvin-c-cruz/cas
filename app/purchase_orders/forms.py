@@ -85,3 +85,16 @@ class PurchaseOrderAmendForm(PurchaseOrderForm):
     amend_reason = TextAreaField('Reason for amendment', validators=[
         DataRequired(message='Please provide a reason for this amendment.'),
         Length(min=10, message='Please provide a reason (at least 10 characters).')])
+
+class PurchaseOrderAmendmentRequestForm(PurchaseOrderForm):
+    """What STAFF submits to ask for a change to an approved order (PO-CR, owner
+    16 Dec 2026: "use the change request like the PR for PO").
+
+    Extends the ordinary PO form, as PurchaseRequestAmendmentRequestForm extends
+    the PR form, so the line grid and its hidden `line_items` payload are the ones
+    the applier already reads. `request_reason` keeps amend_reason's >=10 rule
+    because it becomes the revision's reason if the request is approved.
+    """
+    request_reason = TextAreaField('Reason for the change', validators=[
+        DataRequired(message='Please give a reason for this change request.'),
+        Length(min=10, message='Please give a reason (at least 10 characters).')])
