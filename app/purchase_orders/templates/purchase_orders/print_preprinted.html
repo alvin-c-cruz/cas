@@ -215,11 +215,24 @@
       {#- The terminator is centred WITHIN the description column's own width, which
           is how the legacy pad sets it (heading left, terminator centred) without
           needing a second x for the same column. -#}
-      <div class="pp-cell" style="height:{{ li.rowHeight }}px;line-height:{{ li.rowHeight }}px;{% if kind == 'end' %}text-align:center;{% endif %}">
+      {#- PO-VAT (owner, 16 Dec 2026, picks 1A/2A/3A), VAT-exclusive orders only, as
+          RIC's legacy pad lays its foot out: the lines' sum sits in the amount column
+          of the terminator row under a single rule, and one more row ('vat') carries
+          "Add : VAT" -- right-aligned in the visible column just left of the amount
+          (vat_label_col) -- and the order's stored VAT. The total keeps its own
+          positioned field. The amount cell is kept out of the terminator's centring
+          so the sum lines up with the amounts above it. -#}
+      <div class="pp-cell" style="height:{{ li.rowHeight }}px;line-height:{{ li.rowHeight }}px;{% if kind == 'end' and col.key != 'amount' %}text-align:center;{% endif %}{% if kind == 'end' and col.key == 'amount' and po.prints_vat_line %}border-top:1px solid #000;{% endif %}{% if kind == 'vat' and col.key == vat_label_col %}text-align:right;white-space:nowrap;{% endif %}">
         {%- if kind == 'heading' -%}
           {%- if col.key == 'description' -%}{{ payload }}{%- endif -%}
         {%- elif kind == 'end' -%}
-          {%- if col.key == 'description' -%}{{ nothing_follows }}{%- endif -%}
+          {%- if col.key == 'description' -%}{{ nothing_follows }}
+          {%- elif col.key == 'amount' and po.prints_vat_line -%}{{ '{:,.2f}'.format(po.subtotal or 0) }}
+          {%- endif -%}
+        {%- elif kind == 'vat' -%}
+          {%- if col.key == vat_label_col -%}{{ add_vat_label }}
+          {%- elif col.key == 'amount' -%}{{ '{:,.2f}'.format(payload or 0) }}
+          {%- endif -%}
         {%- else -%}
           {%- set item = payload -%}
           {%- if col.key == 'line_number' -%}{{ item.line_number }}

@@ -189,6 +189,18 @@ class PurchaseOrder(Amendable, RowVersioned, db.Model):
         unrecognised token is visible on the page rather than printing blank."""
         return VAT_TREATMENT_LABELS.get(self.vat_treatment, self.vat_treatment)
 
+    @property
+    def prints_vat_line(self):
+        """Does the printed order carry an "Add : VAT" line before its total?
+
+        PO-VAT (owner, 16 Dec 2026: "there should be a line to add VAT before
+        total... see how the ric legacy PO app is doing this"; picks 1A/2A/3A).
+        VAT-EXCLUSIVE orders only: theirs is the one total that does not equal the
+        sum of the printed lines, so without the line the paper cannot be reconciled.
+        Every other treatment's total already IS the lines' sum and prints alone.
+        """
+        return self.vat_treatment == 'exclusive'
+
     def consumed_qty(self, line):
         """Quantity already committed by non-draft, non-cancelled Receiving Reports."""
         from app.receiving_reports.models import po_line_open_qty
@@ -455,17 +467,22 @@ def grouped_lines_for_overlay(line_items):
 OVERLAY_HEADING = 'heading'
 OVERLAY_ITEM = 'item'
 OVERLAY_END = 'end'
+# PO-VAT: the "Add : VAT" row after the terminator, VAT-exclusive orders only.
+OVERLAY_VAT = 'vat'
+
+# Verbatim from RIC's legacy PO app (rowell_indutrial_flask purchase_order/print.html).
+ADD_VAT_LABEL = 'Add : VAT'
 
 # Verbatim from the client's legacy pad, PO 00984: spaced hyphens, upper case.
 NOTHING_FOLLOWS = '- NOTHING FOLLOWS -'
 
 
-def overlay_rows(line_items):
+def overlay_rows(line_items, vat_amount=None):
     """[(kind, payload), ...] -- every ROW the PRE-PRINTED overlay draws.
 
     kind is OVERLAY_HEADING (payload: the remark text), OVERLAY_ITEM (payload: the
-    PurchaseOrderItem) or OVERLAY_END (payload: None -- the NOTHING FOLLOWS
-    terminator).
+    PurchaseOrderItem), OVERLAY_END (payload: None -- the NOTHING FOLLOWS
+    terminator) or OVERLAY_VAT (payload: the order's VAT -- see below).
 
     HISTORY, because this reverses a documented decision. Until 2026-08-31
     grouped_lines_for_overlay returned one row per LINE and deliberately drew NO
@@ -488,6 +505,14 @@ def overlay_rows(line_items):
     Still NO subtotal rows: the standard form has them, the pre-printed pad has no box
     for them, and nobody asked.
 
+    PO-VAT (owner, 16 Dec 2026, pick 2A): pass `vat_amount` (the order's STORED header
+    VAT, for a VAT-exclusive order only -- PurchaseOrder.prints_vat_line) and ONE more
+    row follows the terminator, as RIC's legacy pad flows: the template prints the
+    lines' sum on the terminator row and "Add : VAT" + this amount on the new row,
+    while the total keeps its own positioned field. It is a row in the LIST, so every
+    stack gets a cell for it and registration holds. It is not a subtotal row: the
+    word never prints and no box is consumed above the terminator.
+
     Lines with no description form a real group under the empty key and print with no
     heading -- dropping them would silently lose billable lines off a supplier's copy.
     The terminator is emitted only for a non-empty order; "- NOTHING FOLLOWS -" under
@@ -501,7 +526,27 @@ def overlay_rows(line_items):
             rows.append((OVERLAY_ITEM, item))
     if rows:
         rows.append((OVERLAY_END, None))
+        if vat_amount is not None:
+            rows.append((OVERLAY_VAT, vat_amount))
     return rows
+
+
+def vat_label_column(columns):
+    """Key of the overlay column that carries the "Add : VAT" label, or None.
+
+    The legacy pad right-aligns the label up to the amount, so it goes in the
+    VISIBLE column printed immediately left of the amount column -- normally Unit
+    Price. Chosen by position, not by name, because a layout can hide Unit Price,
+    and a label tied to a hidden column would vanish and leave the VAT figure
+    unexplained on the paper. None when the amount column itself is hidden or
+    nothing visible sits to its left.
+    """
+    amount = next((c for c in columns if c.get('key') == 'amount'), None)
+    if amount is None or not amount.get('visible'):
+        return None
+    left = [c for c in columns
+            if c.get('visible') and c.get('key') != 'amount' and c.get('x', 0) < amount.get('x', 0)]
+    return max(left, key=lambda c: c.get('x', 0))['key'] if left else None
 
 
 def next_po_signatories_for(user_id):

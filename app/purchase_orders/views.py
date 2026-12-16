@@ -15,7 +15,7 @@ from app import db
 from app.purchase_orders.models import (
     PurchaseOrder, PurchaseOrderItem, next_po_number_for, next_po_signatories_for,
     group_lines_by_description, grouped_lines_for_overlay, overlay_rows,
-    NOTHING_FOLLOWS)
+    vat_label_column, NOTHING_FOLLOWS, ADD_VAT_LABEL)
 from app.purchase_orders.forms import PurchaseOrderForm, PurchaseOrderAmendForm
 from app.purchase_orders.preprinted_layout import (
     COLUMN_LABELS, FIELD_LABELS, get_layout, save_layout, sanitize_layout)
@@ -1284,11 +1284,18 @@ def print_po(id):
             active_layout = print_layout_service.resolve_layout(PO_LAYOUT_DOC_TYPE, scope_id, device_id)
         except Exception:  # noqa: BLE001 -- table may not exist pre-migration
             print_layouts, active_layout = [], None
+        layout = get_layout(po.branch_id, device_id=device_id)
         return render_template(
             'purchase_orders/print_preprinted.html', po=po, company=company,
-            overlay_lines=overlay_rows(po.line_items),
+            # PO-VAT 2A: a VAT-exclusive order gets one "Add : VAT" row after the
+            # terminator, carrying the STORED header VAT (line vat_amount holds the
+            # inclusive extraction on these orders, so it must not be summed).
+            overlay_lines=overlay_rows(
+                po.line_items, vat_amount=po.vat_amount if po.prints_vat_line else None),
+            vat_label_col=vat_label_column(layout['lineItems']['columns']),
+            add_vat_label=ADD_VAT_LABEL,
             pr_numbers=_pr_numbers_for(po), nothing_follows=NOTHING_FOLLOWS,
-            printed_at=ph_now(), layout=get_layout(po.branch_id, device_id=device_id),
+            printed_at=ph_now(), layout=layout,
             can_edit_layout=current_user.can_edit_print_layout,
             can_delete_layout=current_user.can_delete_print_layout,
             print_layouts=print_layouts, active_layout=active_layout,
@@ -1299,7 +1306,7 @@ def print_po(id):
             date_labels={k: date(2026, 6, 17).strftime(v) for k, v in DATE_FORMATS.items()})
     return render_template('purchase_orders/print.html', po=po, company=company,
                            printed_at=ph_now(), pr_numbers=_pr_numbers_for(po),
-                           nothing_follows=NOTHING_FOLLOWS,
+                           nothing_follows=NOTHING_FOLLOWS, add_vat_label=ADD_VAT_LABEL,
                            line_groups=group_lines_by_description(po.line_items))
 
 

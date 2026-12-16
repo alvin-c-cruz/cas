@@ -93,6 +93,13 @@
       {% endif %}
     </tbody>
     <tfoot>
+      {# PO-VAT (owner, 16 Dec 2026): a VAT-exclusive order's total is not the sum of
+         its lines, so the foot shows how it is reached -- Subtotal, "Add : VAT"
+         (RIC's legacy wording), Total. Every other treatment prints Total alone. #}
+      {% if po.prints_vat_line %}
+      <tr><th colspan="5" class="num">Subtotal</th><th class="num"></th><th class="num">{{ '{:,.2f}'.format(po.subtotal or 0) }}</th></tr>
+      <tr><th colspan="5" class="num">{{ add_vat_label }}</th><th class="num"></th><th class="num">{{ '{:,.2f}'.format(po.vat_amount or 0) }}</th></tr>
+      {% endif %}
       <tr><th colspan="5" class="num">Total</th><th class="num">{{ po.currency }}</th><th class="num">{{ '{:,.2f}'.format(po.total_amount or 0) }}</th></tr>
     </tfoot>
   </table>
