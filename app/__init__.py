@@ -303,6 +303,7 @@ def create_app(config_name=None):
     from app.quotations.models import Quotation, QuotationItem
     from app.delivery_receipts.models import DeliveryReceipt, DeliveryReceiptItem
     from app.purchase_orders.models import PurchaseOrder, PurchaseOrderItem
+    from app.purchase_orders.amendment_models import PurchaseOrderAmendmentRequest  # noqa: F401
     from app.receiving_reports.models import ReceivingReport, ReceivingReportItem
     from app.purchase_requests.models import PurchaseRequest, PurchaseRequestItem
     from app.purchase_requests.amendment_models import PurchaseRequestAmendmentRequest

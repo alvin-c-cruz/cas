@@ -36,6 +36,16 @@
     {% if can_approve and po.status in po.AMEND_STATUSES %}
     <a href="{{ url_for('purchase_orders.amend', id=po.id) }}" class="btn btn-primary btn-sm">Amend</a>
     {% endif %}
+    {# Request Amendment (PO-CR, owner 16 Dec 2026): a NON-approver who may write
+       (staff) ASKS for a change; an approver applies or rejects it. Same status
+       list as Amend, and only while no request is already pending. An approver
+       never sees it -- they have Amend. request_amendment() re-checks every one of
+       these conditions server-side. Mirrors the requisition's detail page. #}
+    {% if can_write and not can_approve and po.status in po.AMEND_STATUSES
+          and not pending_amendment %}
+    <a href="{{ url_for('purchase_orders.request_amendment', id=po.id) }}"
+       class="btn btn-primary btn-sm">Request Amendment</a>
+    {% endif %}
     {# Receive (owner, 2026-09-25): opens a new Receiving Report with this PO's vendor and
        every OPEN line pre-filled. Gated on the same three things receiving_reports.create
        checks -- the module, the role (RR_EDIT_ROLES) and a receivable status
@@ -46,6 +56,21 @@
     {% endif %}
   </div>
 </div>
+
+{% if pending_amendment %}
+{# Visible to everyone who can open the order: the REQUESTER sees that their
+   request is in flight, and an approver gets the way to it. #}
+<div class="alert alert-warning">
+  {# ONE child -- see the flex note in production_runs/detail.html. #}
+  <div>
+    A change request from <strong>{{ pending_amendment.requested_by.username }}</strong>
+    is awaiting review.
+    {% if can_approve %}
+    <a href="{{ url_for('purchase_orders.review_amendment', req_id=pending_amendment.id) }}">Review it</a>.
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 
 
 <div class="card"><div class="card-body">

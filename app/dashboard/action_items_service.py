@@ -337,6 +337,28 @@ def gather_approval_items(user):
                 'reviewUrl': '/purchase-requests/amendment-requests/%d' % req.id,
             })
 
+    # Purchase Order change requests (PO-CR, owner 16 Dec 2026) -- the same
+    # branch scope and module gate as the PR block above, for the same reason.
+    if module_enabled('purchase_orders') and can_access_module(user, 'purchase_orders'):
+        from app.purchase_orders import amendment_service as _po_amd
+        for req in _po_amd.pending_requests_for_branches(
+                {b.id for b in get_accessible_branches(user)}):
+            po = req.purchase_order
+            if po is None:
+                continue
+            n = _po_amd.change_count(
+                _po_amd.diff_header(_po_amd.header_of(po), req.proposed_header()),
+                _po_amd.diff_lines(_po_amd.current_lines(po), req.proposed_lines()))
+            items.append({
+                'type': 'PO Amendment', 'icon': '\U0001F4DD',
+                'id': po.po_number, 'desc': 'Change requested — %d change%s'
+                                            % (n, '' if n == 1 else 's'),
+                'by': req.requested_by.username if req.requested_by else '—',
+                'when': req.created_at.strftime('%Y-%m-%d %H:%M') if req.created_at else '—',
+                'state': 'Pending', 'reason': req.request_reason,
+                'reviewUrl': '/purchase-orders/amendment-requests/%d' % req.id,
+            })
+
     # AP attachment amendment requests — branch-scoped, approve-level only
     # (the same audience as the PR block above; no module gate, since
     # accounts_payable is a CORE module every instance has).
