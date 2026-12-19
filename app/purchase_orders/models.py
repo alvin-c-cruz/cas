@@ -78,6 +78,21 @@ class PurchaseOrder(Amendable, RowVersioned, db.Model):
 
     SNAPSHOT_MONEY_FIELDS = ('subtotal', 'vat_amount', 'total_amount')
 
+    #: Header changes the revision panel lists (PO-REV, 15 Dec 2026), as (label, snapshot key).
+    #: Status, ids and approval times are left out on purpose: approved_at was stored with
+    #: "+08:00" on some revisions and without it on others (PO 01356), a format change only.
+    REVISION_HEADER_FIELDS = (
+        ('PO number', 'po_number'), ('Order date', 'order_date'), ('Expected date', 'expected_date'),
+        ('Vendor', 'vendor_name'), ('Vendor TIN', 'vendor_tin'),
+        ('Vendor address', 'vendor_address'), ('Terms', 'payment_terms'),
+        ('Reference', 'reference'), ('Purpose', 'purpose'), ('Notes', 'notes'),
+        ('Requested by', 'requested_by'), ('Prepared by', 'prepared_by'),
+        ('Checked by', 'checked_by'), ('Approved by', 'approved_by'),
+        ('VAT', 'vat_treatment'), ('Subtotal', 'subtotal_display'),
+        ('VAT amount', 'vat_amount_display'), ('Total', 'total_amount_display'),
+    )
+    REVISION_VALUE_LABELS = {'vat_treatment': VAT_TREATMENT_LABELS}
+
     id = db.Column(db.Integer, primary_key=True)
     branch_id = db.Column(db.Integer, db.ForeignKey('branches.id'), nullable=True, index=True)
     branch = db.relationship('Branch', foreign_keys=[branch_id])

@@ -402,6 +402,8 @@ def _revision_panel_rows(po):
                  .filter_by(document_type=po.DOCUMENT_TYPE, document_id=po.id)
                  .order_by(DocumentRevision.revision_number.desc())
                  .all())
+    from app.amendments.changes import panel_changes
+    changes = panel_changes(revisions, po.REVISION_HEADER_FIELDS, po.REVISION_VALUE_LABELS)
     return [{
         'number': r.revision_number,
         # Already Philippine local time: amended_at defaults to ph_now() and is
@@ -413,6 +415,8 @@ def _revision_panel_rows(po):
         'amended_by': r.amended_by.username if r.amended_by else None,
         'reason': r.reason,
         'authorizing_reference': r.authorizing_reference,
+        # PO-REV: what changed against the revision before, from the stored snapshots.
+        'changes': changes.get(r.revision_number) or [],
     } for r in revisions]
 
 

@@ -281,8 +281,12 @@ def _entries(html):
     class, and a behaviour-identical tidy silently made it return a subset while
     two tests failed blaming the panel.
     """
-    return re.findall(r'<div data-revision="(\d+)"[^>]*>(.*?)</div>\s*</div>',
-                      html, re.DOTALL)
+    # Balanced <div> walk (the PO panel's helper), not a regex ending at the first
+    # "</div></div>": since PO-REV (15 Dec 2026) an amendment lists its changes after the
+    # reason line, and that regex then ran on into the next entry and swallowed it.
+    from tests.integration.test_po_revision_panel import _entries as balanced_entries
+    return [(re.match(r'<div data-revision="(\d+)"', e).group(1), e)
+            for e in balanced_entries(html)]
 
 
 class TestRevisionPanel:
