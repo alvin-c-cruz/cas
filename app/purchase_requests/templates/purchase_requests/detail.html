@@ -327,6 +327,13 @@
     {% elif rev.number == 0 %}
     <div class="so-rev-meta">Original approved request</div>
     {% endif %}
+    {# PO-REV (15 Dec 2026): what changed against the revision before, read from the stored
+       snapshots by app/amendments/changes.py. Rev 0 has nothing before it, so lists nothing. #}
+    {% if rev.changes %}
+    <ul class="so-rev-meta" data-revision-changes>
+      {% for change in rev.changes %}<li>{{ change }}</li>{% endfor %}
+    </ul>
+    {% endif %}
   </div>
   {% endfor %}
 </div></div>

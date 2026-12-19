@@ -52,6 +52,16 @@ class PurchaseRequest(Amendable, RowVersioned, db.Model):
     #: *_display key for a value that does not exist.
     SNAPSHOT_MONEY_FIELDS = ()
 
+    #: Header changes the revision panel lists (PO-REV, 15 Dec 2026), as (label, snapshot key).
+    #: Status, ids and the approval trail's times are left out on purpose.
+    REVISION_HEADER_FIELDS = (
+        ('PR number', 'pr_number'), ('Request date', 'request_date'), ('Date needed', 'date_needed'),
+        ('As soon as possible', 'date_needed_asap'), ('Reason', 'reason'),
+        ('Prepared by', 'prepared_by'), ('Noted by', 'noted_by'),
+        ('Approved by', 'approved_by'),
+    )
+    REVISION_VALUE_LABELS = {'date_needed_asap': {'True': 'Yes', 'False': 'No'}}
+
     #: PR lines may legitimately carry no quantity: the column is nullable and
     #: _parse_and_attach_pr_lines keeps a line that names a product OR a
     #: description. Without this the shared validator refused every such line as
