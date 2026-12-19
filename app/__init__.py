@@ -464,6 +464,8 @@ def create_app(config_name=None):
     app.cli.add_command(integrity_check_cmd)
     from app.users.cli import reset_password_cmd
     app.cli.add_command(reset_password_cmd)
+    from app.common.old_cancellations import convert_old_cancellations_cmd
+    app.cli.add_command(convert_old_cancellations_cmd)
 
     migrate.init_app(app, db)
 
