@@ -612,7 +612,7 @@ def cd_journal_export():
         return redirect(url_for('users.select_branch', next=request.url))
 
     from app.settings import AppSettings
-    from app.journals.cd_journal_data import build_cd_journal_xlsx
+    from app.journals.cd_journal_data import build_cd_journal_xlsx, cd_rows_by_cv_number
     period, matrix, cdv_map = _cd_journal_context(branch_id, draft_amounts=True)
     branch_name = _branch_name_for_download(branch_id)
     company_name = AppSettings.get_setting('company_name') or ''
@@ -623,7 +623,7 @@ def cd_journal_export():
         filename = f"CD-Journal-{period['date_from'].isoformat()}_{period['date_to'].isoformat()}.xlsx"
 
     return build_cd_journal_xlsx(
-        columns=matrix['columns'], rows=matrix['rows'],
+        columns=matrix['columns'], rows=cd_rows_by_cv_number(matrix['rows']),    # CV-ORD A: by CV number
         date_from=period['date_from'], date_to=period['date_to'], company_name=company_name,
         branch_name=branch_name, filename=filename,
         identity=lambda e: _cd_entry_identity(e, cdv_map),

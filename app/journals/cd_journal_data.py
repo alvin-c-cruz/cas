@@ -128,6 +128,25 @@ def _fmt(value):
     return f'{value:,.2f}'
 
 
+def cd_rows_by_cv_number(rows):
+    """The download's order (CV-ORD A, owner 28 Dec 2026): by CV number, lowest first, compared as numbers.
+
+    Voided CVs (no entry) and cancelled ones take their place in the number order. The CV number of an entry row is
+    its reference, which is what the No. column shows. Ties (the same number twice) fall back to the date, then the
+    record, so the order never shuffles. View Journal and Print keep build_columnar_cd's date order.
+    """
+    from app.journals.doc_order import document_number_key
+
+    def key(r):
+        if r.get('is_voided'):
+            c = r['cdv']
+            return (document_number_key(c.cdv_number), c.cdv_date, 1, c.id)
+        e = r['entry']
+        return (document_number_key(e.reference), e.entry_date, 0, e.id)
+
+    return sorted(rows, key=key)
+
+
 def build_cd_journal_xlsx(columns, rows, date_from, date_to, company_name,
                           branch_name, filename, identity, cash_account_ids=()):
     """Build the CD Journal download in the legacy Disbursement Journal layout.

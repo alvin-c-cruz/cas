@@ -210,8 +210,9 @@ class TestCDJournalExport:
         assert ws['A3'].value == 'From June 01 to 30, 2026'
         assert [c.value for c in ws[5]] == ['Date', 'No.', 'Check Number', 'Vendor', 'Particulars',
                                             cash_acct.name, expense_acct.name, 'Posted']
-        assert (ws['B6'].value, ws['F6'].value, ws['G6'].value, ws['H6'].value) == ('CD-POSTED', -8000, 8000, 'Yes')
-        assert (ws['B7'].value, ws['F7'].value, ws['G7'].value, ws['H7'].value) == ('CD-DRAFT', -500, 500, 'No')
+        # CV-ORD A (28 Dec 2026): the download runs by CV number, so 'CD-DRAFT' comes before 'CD-POSTED'.
+        assert (ws['B6'].value, ws['F6'].value, ws['G6'].value, ws['H6'].value) == ('CD-DRAFT', -500, 500, 'No')
+        assert (ws['B7'].value, ws['F7'].value, ws['G7'].value, ws['H7'].value) == ('CD-POSTED', -8000, 8000, 'Yes')
         assert all(c.value is None for c in ws[8])
         assert (ws['A9'].value, ws['F9'].value, ws['G9'].value) == ('Total', '=SUM(F5:F8)', '=SUM(G5:G8)')
 
