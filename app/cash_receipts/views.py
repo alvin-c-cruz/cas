@@ -1555,8 +1555,8 @@ def _crv_export_data(branch_id):
         except ValueError:
             pass
 
-    crvs = q.order_by(CashReceiptVoucher.crv_date.desc(),
-                      CashReceiptVoucher.crv_number.desc()).all()
+    from app.journals.download_order import by_document_number
+    crvs = by_document_number(q.all(), 'crv_number', 'crv_date')   # CV-ORD step 2: lowest CR number first
 
     columns = [
         'CRV Number', 'Date', 'Customer', 'Payment Method',

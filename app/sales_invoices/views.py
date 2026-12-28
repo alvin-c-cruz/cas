@@ -747,8 +747,9 @@ def print_list():
 @login_required
 @staff_or_above_required
 def export_excel():
-    invoices = (_filtered_invoices_query(include_ids=True)
-                .order_by(SalesInvoice.invoice_date.desc()).all())
+    from app.journals.download_order import by_document_number
+    invoices = by_document_number(_filtered_invoices_query(include_ids=True).all(),   # CV-ORD step 2
+                                  'invoice_number', 'invoice_date')
     log_audit('sales_invoice', 'export_excel', None, f'{len(invoices)} records',
               notes=f'Exported by {current_user.username}; filters: {request.args.to_dict()}')
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')
@@ -761,8 +762,9 @@ def export_excel():
 @login_required
 @staff_or_above_required
 def export_csv_route():
-    invoices = (_filtered_invoices_query(include_ids=True)
-                .order_by(SalesInvoice.invoice_date.desc()).all())
+    from app.journals.download_order import by_document_number
+    invoices = by_document_number(_filtered_invoices_query(include_ids=True).all(),   # CV-ORD step 2
+                                  'invoice_number', 'invoice_date')
     log_audit('sales_invoice', 'export_csv', None, f'{len(invoices)} records',
               notes=f'Exported by {current_user.username}; filters: {request.args.to_dict()}')
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')

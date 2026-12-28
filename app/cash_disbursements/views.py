@@ -2209,8 +2209,8 @@ def _cdv_export_data(branch_id):
         except ValueError:
             pass
 
-    cdvs = q.order_by(CashDisbursementVoucher.cdv_date.desc(),
-                      CashDisbursementVoucher.cdv_number.desc()).all()
+    from app.journals.download_order import by_document_number
+    cdvs = by_document_number(q.all(), 'cdv_number', 'cdv_date')   # CV-ORD step 2: lowest CV number first
 
     columns = [
         'CDV Number', 'Date', 'Vendor', 'Payee Type', 'Payment Method',

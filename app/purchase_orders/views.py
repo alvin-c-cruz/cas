@@ -1529,7 +1529,9 @@ class _ExportRow:
 
 def _export_rows():
     from app.purchase_orders.progress import label_for, progress_keys
-    rows = _filtered_po_query(include_ids=True).order_by(PurchaseOrder.order_date.desc()).all()
+    from app.journals.download_order import by_document_number
+    rows = by_document_number(_filtered_po_query(include_ids=True).all(),   # CV-ORD step 2: lowest PO number first
+                              'po_number', 'order_date')
     keys = progress_keys(rows)
     return [_ExportRow(po, label_for(keys[po.id])) for po in rows]
 _EXPORT_HEADERS = ['PO #', 'Order Date', 'Vendor', 'TIN', 'Subtotal', 'VAT', 'Total', 'Status']

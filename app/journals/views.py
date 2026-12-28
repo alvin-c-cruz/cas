@@ -371,7 +371,9 @@ def ap_journal_export():
         return redirect(url_for('users.select_branch', next=request.url))
 
     from app.settings import AppSettings
+    from app.journals.download_order import journal_rows_by_number
     period, matrix, ap_map = _ap_journal_context(branch_id, draft_amounts=True)
+    matrix['rows'] = journal_rows_by_number(matrix['rows'], 'ap', 'ap_number', 'ap_date')   # CV-ORD step 2
     ap_id, _, _ = _gl_account_ids()
     branch_name = _branch_name_for_download(branch_id)
     company_name = AppSettings.get_setting('company_name') or 'Company'
@@ -459,7 +461,8 @@ def voucher_export():
     status_filter = request.args.get('status', 'all')
 
     query = _voucher_query(branch_id, status_filter, date_from, date_to, q=request.args.get("q", ""))
-    entries = query.order_by(JournalEntry.entry_date.asc()).all()
+    from app.journals.download_order import by_document_number
+    entries = by_document_number(query.all(), 'entry_number', 'entry_date')   # CV-ORD step 2: by JV number
 
     company_name = AppSettings.get_setting('company_name') or ''
     wb = openpyxl.Workbook()
@@ -548,7 +551,9 @@ def cr_journal_export():
         return redirect(url_for('users.select_branch', next=request.url))
 
     from app.settings import AppSettings
+    from app.journals.download_order import journal_rows_by_number
     period, matrix, crv_map = _cr_journal_context(branch_id, draft_amounts=True)
+    matrix['rows'] = journal_rows_by_number(matrix['rows'], 'crv', 'crv_number', 'crv_date')   # CV-ORD step 2
     ar_id, _, _ = _cr_gl_account_ids()
     branch_name = _branch_name_for_download(branch_id)
     company_name = AppSettings.get_setting('company_name') or ''
@@ -693,7 +698,10 @@ def si_journal_export():
         flash('Please select a branch to export journal entries.', 'warning')
         return redirect(url_for('users.select_branch', next=request.url))
     from app.settings import AppSettings
+    from app.journals.download_order import journal_rows_by_number
     period, matrix, invoice_map = _si_journal_context(branch_id, draft_amounts=True)
+    matrix['rows'] = journal_rows_by_number(matrix['rows'], 'invoice', 'invoice_number',   # CV-ORD step 2
+                                            'invoice_date')
     dr_numbers = _si_dr_numbers(invoice_map.values())
     ar_id, _, _ = _si_gl_account_ids()
     branch_name = _branch_name_for_download(branch_id)

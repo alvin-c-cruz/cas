@@ -654,7 +654,9 @@ def list_ap():
 def export_excel():
     ap_list = _filtered_ap_query(include_ids=True).options(
         selectinload(AccountsPayable.line_items)
-    ).order_by(AccountsPayable.ap_date.desc()).all()
+    ).all()
+    from app.journals.download_order import by_document_number
+    ap_list = by_document_number(ap_list, 'ap_number', 'ap_date')   # CV-ORD step 2: lowest AP number first
     log_audit('accounts_payable','export_excel', None, f'{len(ap_list)} records',
               notes=f'Exported by {current_user.username}; filters: {request.args.to_dict()}')
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')
@@ -672,7 +674,9 @@ def export_excel():
 def export_csv_route():
     ap_list = _filtered_ap_query(include_ids=True).options(
         selectinload(AccountsPayable.line_items)
-    ).order_by(AccountsPayable.ap_date.desc()).all()
+    ).all()
+    from app.journals.download_order import by_document_number
+    ap_list = by_document_number(ap_list, 'ap_number', 'ap_date')   # CV-ORD step 2: lowest AP number first
     log_audit('accounts_payable','export_csv', None, f'{len(ap_list)} records',
               notes=f'Exported by {current_user.username}; filters: {request.args.to_dict()}')
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')

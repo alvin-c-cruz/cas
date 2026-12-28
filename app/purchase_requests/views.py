@@ -1182,7 +1182,9 @@ _EXPORT_HEADERS = ['PR #', 'Request Date', 'Date Needed', 'ASAP', 'Note',
 @login_required
 def export_excel():
     from app.utils.export import export_to_excel
-    rows = _filtered_pr_query(include_ids=True).order_by(PurchaseRequest.request_date.desc()).all()
+    from app.journals.download_order import by_document_number
+    rows = by_document_number(_filtered_pr_query(include_ids=True).all(),   # CV-ORD step 2: lowest PR number first
+                              'pr_number', 'request_date')
     log_audit('purchase_requests', 'export_excel', None, f'{len(rows)} records',
               notes=f'Exported by {current_user.username}; filters: {request.args.to_dict()}')
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')
@@ -1195,7 +1197,9 @@ def export_excel():
 @login_required
 def export_csv_route():
     from app.utils.export import export_to_csv
-    rows = _filtered_pr_query(include_ids=True).order_by(PurchaseRequest.request_date.desc()).all()
+    from app.journals.download_order import by_document_number
+    rows = by_document_number(_filtered_pr_query(include_ids=True).all(),   # CV-ORD step 2: lowest PR number first
+                              'pr_number', 'request_date')
     log_audit('purchase_requests', 'export_csv', None, f'{len(rows)} records',
               notes=f'Exported by {current_user.username}; filters: {request.args.to_dict()}')
     timestamp = ph_now().strftime('%Y%m%d_%H%M%S')
