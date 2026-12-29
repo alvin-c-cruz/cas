@@ -32,7 +32,7 @@
                 {% for wo in wos %}
                 <tr>
                     <td><strong>{{ wo.wo_number }}</strong></td>
-                    <td>{{ wo.bom.product.code }} — {{ wo.bom.product.name }}</td>
+                    <td>{{ wo.bom.product.name }}</td>
                     <td>{{ wo.qty_to_produce }}</td>
                     <td>
                         {% if wo.status == 'draft' %}

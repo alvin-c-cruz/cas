@@ -107,7 +107,7 @@ def _parse_lines(raw_json, valid_product_ids, products_by_id):
         if is_specific_id and qty < 0:
             raw_lot_id = raw.get('lot_id')
             if raw_lot_id in (None, ''):
-                raise ValueError(f'A specific-identification issue line for {product.code} '
+                raise ValueError(f'A specific-identification issue line for {product.name} '
                                  f'requires a lot to be selected.')
             lot_id = int(raw_lot_id)
         elif is_specific_id and qty > 0:
@@ -477,7 +477,7 @@ def physical_counts_entry(id):
                 line.counted_qty = Decimal(raw)
             except InvalidOperation:
                 db.session.rollback()
-                flash(f'Invalid counted quantity for {line.product.code}.', 'error')
+                flash(f'Invalid counted quantity for {line.product.name}.', 'error')
                 return redirect(url_for('stock_adjustments.physical_counts_entry', id=pc.id))
         db.session.commit()
         log_update(module='stock_adjustments', record_id=pc.id, record_identifier=pc.pc_number,

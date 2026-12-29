@@ -14,7 +14,7 @@
     <div>
         <h1 class="page-heading">Production Run {{ run.run_number }}</h1>
         <p class="page-subheading">
-            {{ run.output_product.code if run.output_product }} &middot;
+            {{ run.output_product.name if run.output_product }} &middot;
             {{ run.department.name if run.department }} &middot;
             {{ run.period_start }} &ndash; {{ run.period_end }}
         </p>
@@ -62,7 +62,7 @@
                 {% for m in run.materials %}
                 <tr>
                     <td>{{ m.line_number }}</td>
-                    <td>{{ m.component_product.code }} &mdash; {{ m.component_product.name }}</td>
+                    <td>{{ m.component_product.name }}</td>
                     <td class="text-right">{{ '%.4f'|format(m.quantity_required) }}</td>
                     <td class="text-right">{{ '%.4f'|format(m.quantity_issued or 0) }}</td>
                     {% if can_act %}

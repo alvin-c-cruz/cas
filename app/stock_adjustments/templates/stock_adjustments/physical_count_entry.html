@@ -30,7 +30,7 @@
         {% for row in rows %}
           <tr class="{{ 'pc-row-excluded' if not row.auto_postable }}"
               data-book-qty="{{ row.line.book_qty_snapshot }}">
-            <td>{{ row.line.product.code }} - {{ row.line.product.name }}</td>
+            <td>{{ row.line.product.name }}</td>
             <td class="text-right">{{ '{:,.4f}'.format(row.line.book_qty_snapshot) }}</td>
             <td class="text-right">
               <input type="number" step="0.0001" class="form-control pc-counted-input"

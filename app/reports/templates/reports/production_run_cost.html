@@ -10,7 +10,7 @@
         <h1 class="page-heading">Cost of Production Report</h1>
         <p class="page-subheading">
             Production Run {{ data.run.run_number }} &middot;
-            {{ data.run.output_product.code if data.run.output_product }} &middot;
+            {{ data.run.output_product.name if data.run.output_product }} &middot;
             {{ data.run.department.name if data.run.department }} &middot;
             {{ data.run.period_start }} &ndash; {{ data.run.period_end }}
         </p>

@@ -34,7 +34,7 @@
                 {% for run in runs %}
                 <tr>
                     <td><strong>{{ run.run_number }}</strong></td>
-                    <td>{{ run.output_product.code if run.output_product else '&mdash;' }}</td>
+                    <td>{{ run.output_product.name if run.output_product else '&mdash;' }}</td>
                     <td>{{ run.department.code if run.department else '&mdash;' }}</td>
                     <td>{{ run.period_start }} &ndash; {{ run.period_end }}</td>
                     <td class="text-right">{{ '%.4f'|format(run.units_started) }}</td>

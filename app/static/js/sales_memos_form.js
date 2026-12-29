@@ -30,8 +30,8 @@
     emptyMsg.hidden = lines.length > 0;
     lines.forEach(function (r) {
       var tr = document.createElement('tr');
-      var label = r.product_code ? r.product_code + ': ' + r.product_name
-                                 : (r.product_name || '(no product)');
+      // Name only: the product code is retired (CODE-2, owner 20 Dec 2026).
+      var label = r.product_name || '(no product)';
       cell(tr, label);
       cell(tr, r.uom_display || '');
       cell(tr, r.vat_category || '');

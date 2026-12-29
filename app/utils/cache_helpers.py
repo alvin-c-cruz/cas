@@ -191,7 +191,7 @@ def get_active_products():
                      joinedload(Product.inventory_unit),
                      selectinload(Product.allowed_units))
             .filter_by(is_active=True)
-            .order_by(Product.code)
+            .order_by(Product.name)   # by name: the code is retired (CODE-2, 20 Dec 2026)
             .all())
 
 

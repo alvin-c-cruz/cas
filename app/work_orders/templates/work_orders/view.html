@@ -43,7 +43,7 @@
         <div class="form-main-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; margin-bottom:24px;">
             <div>
                 <div class="page-subheading">Bill of Materials</div>
-                <div><strong>{{ wo.bom.product.code }} — {{ wo.bom.product.name }}</strong></div>
+                <div>{{ wo.bom.product.name }}</strong></div>
             </div>
             <div>
                 <div class="page-subheading">Quantity to Produce</div>
@@ -71,7 +71,7 @@
                 {% for m in wo.materials %}
                 <tr>
                     <td>{{ m.line_number }}</td>
-                    <td>{{ m.component_product.code }} — {{ m.component_product.name }}</td>
+                    <td>{{ m.component_product.name }}</td>
                     <td>{{ m.quantity_required }}</td>
                     <td>{{ m.quantity_issued }}</td>
                     <td>
@@ -100,7 +100,7 @@
                 {% for op in wo.operations %}
                 <tr>
                     <td>{{ op.sequence_no }}</td>
-                    <td>{{ op.work_center.code }} — {{ op.work_center.name }}</td>
+                    <td>{{ op.work_center.name }}</td>
                     <td>{{ op.operation_name }}</td>
                     <td>{{ op.standard_time_minutes or '—' }}</td>
                     <td>

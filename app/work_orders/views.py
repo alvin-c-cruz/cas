@@ -34,7 +34,7 @@ def accountant_or_above_required(f):
 
 
 def _active_bom_choices():
-    return [(b.id, f'{b.product.code} — {b.product.name} ({b.manufacturing_mode})')
+    return [(b.id, f'{b.product.name} ({b.manufacturing_mode})')
             for b in BillOfMaterial.query.filter_by(is_active=True).all()]
 
 
@@ -217,8 +217,8 @@ def issue_material_route(id, mat_id):
         issue_material(mat, quantity, current_user)
         db.session.commit()
         log_update('work_orders', wo.id, wo.wo_number, {},
-                  {'material': mat.component_product.code, 'quantity_issued': float(quantity)})
-        flash(f'Issued {quantity} of "{mat.component_product.code}".', 'success')
+                  {'material': mat.component_product.name, 'quantity_issued': float(quantity)})
+        flash(f'Issued {quantity} of "{mat.component_product.name}".', 'success')
         warnings = getattr(wo, '_negative_warnings', None) or []
         if warnings:
             flash('Issued, but these products went to a negative on-hand balance: '

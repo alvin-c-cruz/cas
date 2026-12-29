@@ -144,9 +144,10 @@ def parse_submission(new_lines, id_key):
 
 
 def _line_label(line):
+    # The product NAME, not the retired code (CODE-2, owner 20 Dec 2026).
     product = getattr(line, 'product', None)
-    if product is not None and getattr(product, 'code', None):
-        return product.code
+    if product is not None and getattr(product, 'name', None):
+        return product.name
     return 'line %s' % line.line_number
 
 

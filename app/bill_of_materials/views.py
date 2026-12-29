@@ -56,7 +56,7 @@ def _unclaimed_product_choices(exclude_bom_id=None):
     if exclude_bom_id is not None:
         claimed_query = claimed_query.filter(BillOfMaterial.id != exclude_bom_id)
     claimed = {b.product_id for b in claimed_query.all()}
-    return [(p.id, f'{p.code} — {p.name}') for p in get_active_products() if p.id not in claimed]
+    return [(p.id, p.name) for p in get_active_products() if p.id not in claimed]
 
 
 @bill_of_materials_bp.route('/bill-of-materials/')
@@ -104,7 +104,7 @@ def new_bom():
                 _parse_and_attach_bom_operations(bom, request.form.get('operations', '[]'))
             db.session.add(bom)
             db.session.commit()
-            log_create('bill_of_materials', bom.id, bom.product.code, model_to_dict(bom, _BOM_FIELDS))
+            log_create('bill_of_materials', bom.id, bom.product.name, model_to_dict(bom, _BOM_FIELDS))
             flash('Bill of Materials created.', 'success')
             return redirect(url_for('bill_of_materials.list_boms'))
         except ValueError as e:
@@ -126,7 +126,7 @@ def edit_bom(bom_id):
     bom = db.get_or_404(BillOfMaterial, bom_id)
     modes = service.available_manufacturing_modes()
     form = BillOfMaterialForm(obj=bom)
-    form.product_id.choices = [(bom.product_id, f'{bom.product.code} — {bom.product.name}')]
+    form.product_id.choices = [(bom.product_id, bom.product.name)]
     form.manufacturing_mode.choices = modes or [(bom.manufacturing_mode, bom.manufacturing_mode)]
 
     if request.method == 'POST' and form.validate_on_submit():
@@ -149,7 +149,7 @@ def edit_bom(bom_id):
             if bom.manufacturing_mode == 'discrete':
                 _parse_and_attach_bom_operations(bom, request.form.get('operations', '[]'))
             db.session.commit()
-            log_update('bill_of_materials', bom.id, bom.product.code, old_values,
+            log_update('bill_of_materials', bom.id, bom.product.name, old_values,
                        model_to_dict(bom, _BOM_FIELDS))
             flash('Bill of Materials updated.', 'success')
             return redirect(url_for('bill_of_materials.list_boms'))
@@ -173,6 +173,6 @@ def toggle_active(bom_id):
     old_values = model_to_dict(bom, _BOM_FIELDS)
     bom.is_active = not bom.is_active
     db.session.commit()
-    log_update('bill_of_materials', bom.id, bom.product.code, old_values,
+    log_update('bill_of_materials', bom.id, bom.product.name, old_values,
                model_to_dict(bom, _BOM_FIELDS))
     return redirect(url_for('bill_of_materials.list_boms'))

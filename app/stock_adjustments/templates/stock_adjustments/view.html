@@ -50,7 +50,7 @@
       <tbody>
       {% for li in adj.lines %}
         <tr>
-          <td>{% if li.product %}{{ li.product.code }} - {{ li.product.name }}{% else %}(item){% endif %}</td>
+          <td>{% if li.product %}{{ li.product.name }}{% else %}(item){% endif %}</td>
           <td class="text-right">{{ '{:,.4f}'.format(li.quantity_delta) }}</td>
           <td class="text-right">{{ '{:,.2f}'.format(li.unit_cost) if li.unit_cost is not none else '-' }}</td>
           <td>{{ li.note or '' }}</td>

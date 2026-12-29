@@ -29,7 +29,7 @@
             {{ data.run.department.name if data.run.department }} &middot;
             Run {{ data.run.run_number }} &middot;
             {{ data.run.period_start }} &ndash; {{ data.run.period_end }}
-            {% if data.run.output_product %} &middot; {{ data.run.output_product.code }}{% endif %}
+            {% if data.run.output_product %} &middot; {{ data.run.output_product.name }}{% endif %}
         </div>
     </div>
 

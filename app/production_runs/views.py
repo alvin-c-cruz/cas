@@ -43,7 +43,7 @@ def _populate_choices(form, branch_id):
     # option cannot be chosen by mistake; create() validates the POST as well, since a
     # narrowed picker is not a guard on its own.
     form.bom_id.choices = [
-        (b.id, f'{b.product.code} - {b.product.name}')
+        (b.id, b.product.name)
         for b in BillOfMaterial.query.filter_by(is_active=True).all()
         if b.product and b.product.track_inventory]
     form.department_id.choices = [
@@ -243,5 +243,5 @@ def issue(id, material_id):
     db.session.commit()
     log_update('production_runs', run.id, run.run_number, old, run.to_dict())
     flash(f'Issued {request.form.get("quantity")} of '
-          f'"{material.component_product.code}".', 'success')
+          f'"{material.component_product.name}".', 'success')
     return redirect(url_for('production_runs.detail', id=run.id))

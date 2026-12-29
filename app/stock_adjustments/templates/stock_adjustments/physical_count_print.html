@@ -34,7 +34,7 @@
     <tbody>
     {% for row in rows %}
       <tr>
-        <td>{{ row.line.product.code }} - {{ row.line.product.name }}</td>
+        <td>{{ row.line.product.name }}</td>
         <td class="text-right">{{ '{:,.4f}'.format(row.line.book_qty_snapshot) }}</td>
         <td class="text-right">
           {% if pc.status == 'draft' %}______________{% else %}

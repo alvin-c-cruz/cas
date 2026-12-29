@@ -31,7 +31,7 @@
                 <tr>
                     <td>
                         <a href="{{ url_for('bill_of_materials.edit_bom', bom_id=bom.id) }}" class="row-link">
-                            <strong>{{ bom.product.code }}</strong> — {{ bom.product.name }}
+                            {{ bom.product.name }}
                         </a>
                     </td>
                     <td>

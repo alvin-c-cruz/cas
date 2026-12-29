@@ -12,7 +12,7 @@
         <select id="product_id" name="product_id" onchange="this.form.submit()">
             <option value="">Select a product&hellip;</option>
             {% for p in products %}
-            <option value="{{ p.id }}" {% if product_id == p.id %}selected{% endif %}>{{ p.code }} &mdash; {{ p.name }}</option>
+            <option value="{{ p.id }}" {% if product_id == p.id %}selected{% endif %}>{{ p.name }}</option>
             {% endfor %}
         </select>
         <label for="branch_id">Branch</label>
@@ -35,7 +35,7 @@
     {% if selected_product %}
     <div class="card-header">
         <div>
-            <div class="card-title">{{ selected_product.code }} &mdash; {{ selected_product.name }}</div>
+            <div class="card-title">{{ selected_product.name }}</div>
             <div class="card-sub">{{ selected_branch.name if selected_branch else 'All Branches' }} &middot; as of {{ today.strftime('%Y-%m-%d') }} &middot; FIFO cost layers, oldest received first</div>
         </div>
     </div>

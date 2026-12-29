@@ -52,6 +52,11 @@ from decimal import Decimal
 from sqlalchemy import func
 import re
 
+
+def _file_part(text):
+    """A product name as a file-name part (CODE-2: names, not the retired codes)."""
+    return re.sub(r'[^A-Za-z0-9]+', '_', text or '').strip('_') or 'product'
+
 reports_bp = Blueprint('reports', __name__, template_folder='templates')
 
 
@@ -1563,7 +1568,7 @@ def work_order_costing_variance_export_excel():
         # becomes '' there too, so only variance_pct (a float already) needs a guard.
         rows.append({
             'wo_number': r['wo_number'],
-            'product': f"{r['product_code']} - {r['product_name']}",
+            'product': r['product_name'],
             'qty_completed': r['qty_completed'],
             'material_cost': r['material_cost'], 'labor_cost': r['labor_cost'],
             'actual_total': r['actual_total'],
@@ -2307,7 +2312,7 @@ def _stock_ledger_movements(product_id, branch_id=None):
     branch_ids = [b.id for b in accessible_branches]
     if branch_id is not None and branch_id in branch_ids:
         branch_ids = [branch_id]
-    products = Product.query.filter_by(is_active=True, track_inventory=True).order_by(Product.code).all()
+    products = Product.query.filter_by(is_active=True, track_inventory=True).order_by(Product.name).all()
     movements = []
     if product_id and branch_ids:
         movements = (StockMovement.query
@@ -2373,7 +2378,7 @@ def stock_ledger_export_excel():
                'balance_qty_after', 'balance_avg_cost_after', 'balance_value_after']
     headers = ['Date', 'Movement Type', 'Qty', 'Unit Cost',
                'Balance Qty', 'Balance Avg Cost', 'Balance Value']
-    filename = f"Stock_Ledger_{product.code if product else 'export'}.xlsx"
+    filename = f"Stock_Ledger_{_file_part(product.name) if product else 'export'}.xlsx"
     return export_to_excel(rows, columns, headers, filename,
                            title=f"Stock Ledger — {product.name}" if product else 'Stock Ledger')
 
@@ -2390,7 +2395,7 @@ def _fifo_layers(product_id, branch_id=None):
     if branch_id is not None and branch_id in branch_ids:
         branch_ids = [branch_id]
     products = Product.query.filter_by(is_active=True, track_inventory=True,
-                                       costing_method='fifo').order_by(Product.code).all()
+                                       costing_method='fifo').order_by(Product.name).all()
     layers = []
     if product_id and branch_ids:
         layers = (StockCostLayer.query
@@ -2440,7 +2445,7 @@ def fifo_layers_export_excel():
     } for l in layers]
     columns = ['received_at', 'original_qty', 'remaining_qty', 'unit_cost', 'value']
     headers = ['Received', 'Original Qty', 'Remaining Qty', 'Unit Cost', 'Value']
-    filename = f'FIFO_Layers_{product.code if product else "all"}.xlsx'
+    filename = f'FIFO_Layers_{_file_part(product.name) if product else "all"}.xlsx'
     return export_to_excel(rows, columns, headers, filename,
                            title=f'FIFO Layers — {product.name}' if product else 'FIFO Layers')
 
@@ -2457,7 +2462,7 @@ def _specific_id_lots(product_id, branch_id=None):
     if branch_id is not None and branch_id in branch_ids:
         branch_ids = [branch_id]
     products = Product.query.filter_by(is_active=True, track_inventory=True,
-                                       costing_method='specific_identification').order_by(Product.code).all()
+                                       costing_method='specific_identification').order_by(Product.name).all()
     lots = []
     if product_id and branch_ids:
         lots = (StockLot.query
@@ -2505,7 +2510,7 @@ def specific_id_lots_export_excel():
     } for l in lots]
     columns = ['reference', 'received_at', 'remaining_qty', 'unit_cost', 'value']
     headers = ['Reference', 'Received', 'Remaining Qty', 'Unit Cost', 'Value']
-    filename = f'Specific_ID_Lots_{product.code if product else "all"}.xlsx'
+    filename = f'Specific_ID_Lots_{_file_part(product.name) if product else "all"}.xlsx'
     return export_to_excel(rows, columns, headers, filename,
                            title=f'Specific-ID Lots on Hand — {product.name}' if product else 'Specific-ID Lots on Hand')
 
@@ -2514,7 +2519,7 @@ def _lifo_products():
     """LIFO-costed, active, tracked products -- shared across all three routes below."""
     from app.products.models import Product
     return Product.query.filter_by(is_active=True, track_inventory=True,
-                                   costing_method='lifo').order_by(Product.code).all()
+                                   costing_method='lifo').order_by(Product.name).all()
 
 
 def _lifo_single_branch_id(branch_id):
@@ -2632,7 +2637,7 @@ def lifo_valuation_export_excel():
     } for l in layers]
     columns = ['received_at', 'qty', 'unit_cost', 'value']
     headers = ['Received', 'Qty', 'Unit Cost', 'Value']
-    filename = f'LIFO_Valuation_{product.code if product else "all"}.xlsx'
+    filename = f'LIFO_Valuation_{_file_part(product.name) if product else "all"}.xlsx'
     return export_to_excel(rows, columns, headers, filename,
                            title=f'LIFO Valuation (Internal) — {product.name}' if product else 'LIFO Valuation (Internal)')
 
@@ -2669,7 +2674,7 @@ def lifo_valuation_cogs_export_excel():
     } for l in lines]
     columns = ['date', 'qty', 'lifo_unit_cost', 'lifo_cost', 'actual_unit_cost', 'actual_cost', 'variance']
     headers = ['Date', 'Qty', 'LIFO Unit Cost', 'LIFO Cost', 'Actual Unit Cost', 'Actual Cost', 'Variance']
-    filename = f'LIFO_vs_Actual_COGS_{product.code if product else "all"}.xlsx'
+    filename = f'LIFO_vs_Actual_COGS_{_file_part(product.name) if product else "all"}.xlsx'
     return export_to_excel(rows, columns, headers, filename,
                            title=f'LIFO vs Actual COGS — {product.name}' if product else 'LIFO vs Actual COGS')
 

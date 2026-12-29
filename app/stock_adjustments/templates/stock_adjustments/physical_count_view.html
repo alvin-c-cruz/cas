@@ -55,7 +55,7 @@
       <tbody>
       {% for row in rows %}
         <tr>
-          <td>{{ row.line.product.code }} - {{ row.line.product.name }}</td>
+          <td>{{ row.line.product.name }}</td>
           <td class="text-right">{{ '{:,.4f}'.format(row.line.book_qty_snapshot) }}</td>
           <td class="text-right">{{ '{:,.4f}'.format(row.line.counted_qty) if row.line.counted_qty is not none else '-' }}</td>
           <td class="text-right{{ ' pc-variance-pos' if row.variance and row.variance > 0 else (' pc-variance-neg' if row.variance and row.variance < 0 else '') }}">{{ '{:,.4f}'.format(row.variance) if row.variance is not none else '-' }}</td>

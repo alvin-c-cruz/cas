@@ -50,7 +50,7 @@
             {% for row in data.rows %}
             <tr>
                 <td>{{ row.wo_number }}{% if row.is_force_closed %} (Force-Closed){% endif %}</td>
-                <td>{{ row.product_code }} &mdash; {{ row.product_name }}</td>
+                <td>{{ row.product_name }}</td>
                 <td class="num">{{ '{:,.4f}'.format(row.qty_completed) }}</td>
                 <td class="num">₱{{ '{:,.2f}'.format(row.material_cost) }}</td>
                 <td class="num">₱{{ '{:,.2f}'.format(row.labor_cost) }}</td>

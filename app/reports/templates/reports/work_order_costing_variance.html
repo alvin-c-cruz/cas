@@ -61,7 +61,7 @@
                             <strong>{{ row.wo_number }}</strong>
                             {% if row.is_force_closed %}<span class="badge badge-force-closed">Force-Closed</span>{% endif %}
                         </td>
-                        <td>{{ row.product_code }}<br><span class="card-sub">{{ row.product_name }}</span></td>
+                        <td>{{ row.product_name }}</td>
                         <td class="num">{{ '{:,.4f}'.format(row.qty_completed) }}</td>
                         <td class="num">₱{{ '{:,.2f}'.format(row.material_cost) }}</td>
                         <td class="num">₱{{ '{:,.2f}'.format(row.labor_cost) }}</td>
