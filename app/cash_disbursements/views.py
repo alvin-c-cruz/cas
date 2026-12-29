@@ -705,6 +705,10 @@ def _apply_cdv_overrides(cdv):
     wt_override = request.form.get('wt_override') == '1'
     cdv.vat_override = vat_override
     cdv.wt_override = wt_override
+    # CDV-OVR (24 Dec 2026): the caller ran calculate_totals() under the flags as STORED, so an override
+    # switched off in this save kept its old amount in the header while the entry was rebuilt from the lines. Run it
+    # again under the flags just read: a flag that is off takes the lines' amount, one that is on is set below.
+    cdv.calculate_totals()
     if vat_override:
         try:
             vat_val = Decimal(request.form.get('vat_override_value', '0') or '0')

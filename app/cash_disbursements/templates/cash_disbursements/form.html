@@ -3,6 +3,20 @@
 {% block page_title %}{{ 'Edit Posted CDV (admin)' if admin_posted_edit else ('Update Draft CDV' if cdv else 'Enter CDV') }}{% endblock %}
 
 {% block content %}
+{# CDV-OVR (24 Dec 2026): the page starts from the override the voucher carries -- the saved one when it
+   opens, the one just submitted when a refused save comes back -- so saving it as loaded keeps the override to the
+   centavo. Before, the four hidden fields always started at "0" and every save of the page switched it off. #}
+{% if request.method == 'POST' %}
+  {% set ov_vat = request.form.get('vat_override') == '1' %}
+  {% set ov_wt = request.form.get('wt_override') == '1' %}
+  {% set ov_vat_amt = request.form.get('vat_override_value', '0') | float if ov_vat else 0 %}
+  {% set ov_wt_amt = request.form.get('wt_override_value', '0') | float if ov_wt else 0 %}
+{% else %}
+  {% set ov_vat = (cdv.vat_override if cdv else False) | default(False, true) %}
+  {% set ov_wt = (cdv.wt_override if cdv else False) | default(False, true) %}
+  {% set ov_vat_amt = (cdv.total_vat | float) if ov_vat else 0 %}
+  {% set ov_wt_amt = (cdv.total_wt | float) if ov_wt else 0 %}
+{% endif %}
 {% from "macros.html" import render_field, render_flash_messages %}
 <link rel="stylesheet" href="{{ url_for('static', filename='choices.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='transactions.css') }}?v=5">
@@ -290,13 +304,13 @@
                     <span id="expenseDisplay" class="bsr-amt">0.00</span>
                   </div>
 
-                  <div id="vatDisplayMode" class="bsr">
+                  <div id="vatDisplayMode" class="bsr"{% if ov_vat %} style="display:none"{% endif %}>
                     <span class="bsr-label">Less: Input VAT <button type="button" class="totals-pencil" onclick="startVatOverride()" title="Override VAT">✏️</button></span>
                     <span id="vatDisplay" class="bsr-amt">0.00</span>
                   </div>
-                  <div id="vatEditMode" class="bsr" style="display:none">
+                  <div id="vatEditMode" class="bsr"{% if not ov_vat %} style="display:none"{% endif %}>
                     <span class="bsr-label">Less: Input VAT <button type="button" class="totals-revert" onclick="revertVatOverride()">&#8634;</button></span>
-                    <input type="text" id="vatOverrideInput" class="bsr-input"
+                    <input type="text" id="vatOverrideInput" class="bsr-input"{% if ov_vat %} value="{{ '{:,.2f}'.format(ov_vat_amt) }}"{% endif %}
                            onfocus="amtFocus(this)"
                            oninput="onVatOverrideInput(this.value)"
                            onblur="const n=parseFloat(this.value.replace(/,/g,''))||0; this.value=amtFmt(n);">
@@ -311,13 +325,13 @@
                     <span id="vatAddBackDisplay" class="bsr-amt">0.00</span>
                   </div>
 
-                  <div id="wtDisplayMode" class="bsr">
+                  <div id="wtDisplayMode" class="bsr"{% if ov_wt %} style="display:none"{% endif %}>
                     <span class="bsr-label">Less: WHT <button type="button" class="totals-pencil" onclick="startWtOverride()" title="Override WHT">✏️</button></span>
                     <span id="wtDisplay" class="bsr-amt bsr-amt--red">-0.00</span>
                   </div>
-                  <div id="wtEditMode" class="bsr" style="display:none">
+                  <div id="wtEditMode" class="bsr"{% if not ov_wt %} style="display:none"{% endif %}>
                     <span class="bsr-label">Less: WHT <button type="button" class="totals-revert" onclick="revertWtOverride()">&#8634;</button></span>
-                    <input type="text" id="wtOverrideInput" class="bsr-input"
+                    <input type="text" id="wtOverrideInput" class="bsr-input"{% if ov_wt %} value="{{ '{:,.2f}'.format(ov_wt_amt) }}"{% endif %}
                            onfocus="amtFocus(this)"
                            oninput="onWtOverrideInput(this.value)"
                            onblur="const n=parseFloat(this.value.replace(/,/g,''))||0; this.value=amtFmt(n);">
@@ -346,10 +360,10 @@
       <!-- Hidden serialized data -->
       <input type="hidden" name="ap_lines"      id="apLinesData">
       <input type="hidden" name="expense_lines" id="expenseLinesData">
-      <input type="hidden" name="vat_override"       id="vatOverrideFlag"  value="0">
-      <input type="hidden" name="vat_override_value" id="vatOverrideValue" value="0">
-      <input type="hidden" name="wt_override"        id="wtOverrideFlag"   value="0">
-      <input type="hidden" name="wt_override_value"  id="wtOverrideValue"  value="0">
+      <input type="hidden" name="vat_override"       id="vatOverrideFlag"  value="{{ '1' if ov_vat else '0' }}">
+      <input type="hidden" name="vat_override_value" id="vatOverrideValue" value="{{ '%.2f' | format(ov_vat_amt) if ov_vat else '0' }}">
+      <input type="hidden" name="wt_override"        id="wtOverrideFlag"   value="{{ '1' if ov_wt else '0' }}">
+      <input type="hidden" name="wt_override_value"  id="wtOverrideValue"  value="{{ '%.2f' | format(ov_wt_amt) if ov_wt else '0' }}">
     </form>
   </div>
 </div>
@@ -394,7 +408,7 @@ let expenseChoices = {};
 let currentVendorWHTs = {{ vendor_whts | default([], true) | tojson }};
 let openBills = [];
 let autoVat = 0, autoWt = 0;
-let vatOverrideActive = false, wtOverrideActive = false;
+let vatOverrideActive = {{ 'true' if ov_vat else 'false' }}, wtOverrideActive = {{ 'true' if ov_wt else 'false' }};  // CDV-OVR
 // Default account for NEW Section B expense lines — the vendor's last-used expense
 // account (from their most recent posted CDV); set on vendor change.
 let defaultExpenseAccountId = null;
@@ -985,6 +999,7 @@ function updateDerivedAmount(id) {
     const q  = parseFloat(item.quantity)   || 0;
     const up = parseFloat(item.unit_price) || 0;
     const amtInput = document.getElementById(`exp-amt-${id}`);
+    const beforeC = _centavos(item.amount);
     if (q > 0 && up > 0) {
         const derived = Math.round(q * up * 100) / 100;
         item.amount = derived;
@@ -992,9 +1007,13 @@ function updateDerivedAmount(id) {
     } else {
         if (amtInput) amtInput.readOnly = false;
     }
-    revertVatOverride();
+    // CDV-OVR: only a real change of the line's amount takes the VAT override off. This runs for every line as the
+    // edit page builds it; before, it dropped a saved VAT override on every opening of the page.
+    if (_centavos(item.amount) !== beforeC) revertVatOverride();
     recalculate();
 }
+
+function _centavos(v) { return Math.round((parseFloat(v) || 0) * 100); }
 
 // Auto-fill UOM, unit_price, account from a selected product (never description).
 function onProductPick(id, productId) {
@@ -1028,18 +1047,23 @@ function onProductPick(id, productId) {
 function updateExpense(id, field, value) {
     const item = expenseLines.find(i => i.id === id);
     if (!item) return;
+    // CDV-OVR: leaving an amount box, or picking the VAT category it already has, is not a change.
+    const changed = field === 'amount'
+        ? _centavos(item[field]) !== _centavos(value)
+        : String(item[field] ?? '') !== String(value ?? '');
     item[field] = value;
-    if (['amount', 'vat_category'].includes(field)) revertVatOverride();
+    if (changed && ['amount', 'vat_category'].includes(field)) revertVatOverride();
     recalculate();
 }
 
 function updateExpenseWht(id, sel) {
     const item = expenseLines.find(i => i.id === id);
     if (!item) return;
+    const beforeWt = String(item.wt_id ?? '');
     item.wt_id   = sel.value ? parseInt(sel.value) : null;
     const whtObj = currentVendorWHTs.find(w => w.id == sel.value);
     item.wt_rate = whtObj ? whtObj.rate : null;
-    if (wtOverrideActive) revertWtOverride();
+    if (wtOverrideActive && String(item.wt_id ?? '') !== beforeWt) revertWtOverride();   // CDV-OVR: a real change only
     recalculate();
 }
 
