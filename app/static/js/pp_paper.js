@@ -126,7 +126,11 @@
     function check() {
       const c = canvas.getBoundingClientRect();
       const left = c.left + canvas.clientLeft, top = c.top + canvas.clientTop;
-      const page = { left: left, top: top, right: left + canvas.clientWidth, bottom: top + canvas.clientHeight };
+      // The print moves every field by the page shift inside a canvas that clips at the paper's edge (SHIFT-SCALE),
+      // so a field is measured where it will print: against the paper moved the other way by the shift.
+      const s = shift(), dx = s.x * PX_PER_IN / 25.4, dy = s.y * PX_PER_IN / 25.4;
+      const page = { left: left - dx, top: top - dy,
+                     right: left + canvas.clientWidth - dx, bottom: top + canvas.clientHeight - dy };
       const off = [];
       canvas.querySelectorAll(TARGETS).forEach((el) => {
         if (isOff(el, page)) {
@@ -137,7 +141,8 @@
         }
       });
       const n = off.length;
-      const text = n ? n + (n === 1 ? ' field is' : ' fields are') + ' off the page: ' + off.join(', ')
+      const text = n ? n + (n === 1 ? ' field is' : ' fields are') + ' off the page'
+        + (dx || dy ? ' after the page shift' : '') + ': ' + off.join(', ')
         + ' — drag ' + (n === 1 ? 'it' : 'them') + ' in.' : '';
       if (bar.textContent !== text) bar.textContent = text;     // a status region: announce changes only
       bar.classList.toggle('pp-show', n > 0);
@@ -152,6 +157,7 @@
     // data-pp-off is not watched, so marking a field does not re-run the check.
     new MutationObserver(schedule).observe(canvas, {
       attributes: true, attributeFilter: ['style', 'class'], childList: true, subtree: true, characterData: true });
+    [sx, sy].forEach((input) => input.addEventListener('input', schedule));   // the shift boxes sit outside the canvas
     window.addEventListener('load', schedule);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
     schedule();
