@@ -203,6 +203,8 @@
 </style>
 
 <script src="{{ url_for('static', filename='choices.min.js') }}?v=1"></script>
+{# escHtml() for the account option labels, the same helper the AP/CDV/CRV/SI pickers use. #}
+<script src="{{ url_for('static', filename='transaction-utils.js') }}?v=2"></script>
 <script>
 // JV money-field helpers (self-contained; same comma formatting as the other vouchers).
 function jvAmtFmt(n) {
@@ -250,7 +252,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <td>
                 <select class="account-select" data-field="account_id">
                     <option value="">Select Account...</option>
-                    ${accounts.map(acc => `<option value="${acc.id}" ${acc.is_group ? 'disabled' : ''} ${acc.id == account_id ? 'selected' : ''}>${acc.code} : ${acc.name}</option>`).join('')}
+                    ${accounts.map(acc => `<option value="${acc.id}" ${acc.is_group ? 'disabled' : ''} ${acc.id == account_id ? 'selected' : ''}>${escHtml(acc.code) + ' : ' + escHtml(acc.name)}</option>`).join('')}
                 </select>
             </td>
             <td>

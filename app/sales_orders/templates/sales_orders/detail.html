@@ -8,8 +8,12 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='transactions.css') }}?v=5">
 
 {# ── Confirm modal (draft only, Task 8 wires the logic) ─────────────────── #}
+{# Its own id, NOT "confirmModal": base.html's site-wide dialog owns that id and
+   showConfirm() (every form[data-confirm]) looks it up with getElementById, which
+   returns the FIRST match -- this one, were they named alike
+   (BUG-SO-DETAIL-DUPLICATE-CONFIRMMODAL-ID; tests/integration/test_so_detail_unique_modal_ids.py). #}
 {% if so.status == 'draft' and current_user.role in ['staff', 'accountant', 'admin', 'chief_accountant'] %}
-<div id="confirmModal" style="display:none; position:fixed; inset:0; background:var(--backdrop);
+<div id="soConfirmModal" style="display:none; position:fixed; inset:0; background:var(--backdrop);
      z-index:1000; align-items:center; justify-content:center;">
     <div style="background:var(--card); border-radius:8px; padding:32px; max-width:440px; width:90%;">
         <h3 style="margin:0 0 12px 0;">Confirm this Sales Order?</h3>
@@ -18,7 +22,7 @@
         </p>
         <div style="display:flex; gap:12px; justify-content:flex-end;">
             <button type="button" class="btn btn-secondary"
-                    onclick="document.getElementById('confirmModal').style.display='none'">
+                    onclick="document.getElementById('soConfirmModal').style.display='none'">
                 Keep Draft
             </button>
             <form method="POST" action="{{ url_for('sales_orders.confirm', id=so.id) }}"
@@ -141,7 +145,7 @@
             {# Confirm: staff/accountant/admin, draft only (logic wired in Task 8) #}
             {% if so.status == 'draft' and current_user.role in ['staff', 'accountant', 'admin', 'chief_accountant'] %}
             <button type="button" class="btn btn-success"
-                    onclick="document.getElementById('confirmModal').style.display='flex'">
+                    onclick="document.getElementById('soConfirmModal').style.display='flex'">
                 Confirm Order
             </button>
             {% endif %}
