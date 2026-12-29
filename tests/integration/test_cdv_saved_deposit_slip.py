@@ -104,7 +104,7 @@ class TestSaveOnThisVoucher:
     def test_the_saved_form_is_used_on_reprint(self, client, db_session, admin_user, main_branch):
         cdv = _check_cdv(db_session, main_branch)
         _open(client, main_branch)
-        other_form = next(k for k in ds.FORMS if k != ds.pick_form(None, '', payee='vendor')[0])
+        other_form = next(f.key for f in ds.active_forms() if f.key != ds.pick_form(None, '', payee='vendor')[0])
         _save(client, cdv, form=other_form)
         html = _slip(client, cdv).get_data(as_text=True)
         assert re.search(r'<option value="%s"[^>]*selected' % re.escape(other_form), html)

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% set heading = ('Edit ' ~ form.name) if form else 'Create Deposit Slip Form' %}
+{% block title %}{{ heading }}{% endblock %}
+{% block page_title %}{{ heading }}{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-body">
+        {% if errors %}
+        <div class="alert alert-error" role="alert">
+            {% for e in errors %}<div>{{ e }}</div>{% endfor %}
+        </div>
+        {% endif %}
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if form %}
+            <p class="text-muted">Key <code>{{ form.key }}</code> (never changes; payees and vouchers keep it).</p>
+            {% endif %}
+            <div class="form-group">
+                <label for="name">Name</label>
+                <input type="text" id="name" name="name" class="form-control" maxlength="100" value="{{ entries.name }}"
+                       placeholder="Metrobank Deposit Slip (MB-I-DEP-I)" required>
+            </div>
+            <div class="form-group">
+                <label for="bank_names">Bank names</label>
+                <input type="text" id="bank_names" name="bank_names" class="form-control" value="{{ entries.bank_names }}"
+                       placeholder="METROBANK, MBTC, METROPOLITAN">
+                <small class="text-muted">Separated by commas. A payee or bank account whose bank starts with one of these opens on this form.</small>
+            </div>
+            <div class="form-row" style="display:flex; gap:16px;">
+                <div class="form-group">
+                    <label for="width_mm">Width (mm)</label>
+                    <input type="number" id="width_mm" name="width_mm" class="form-control" step="0.1" min="50" max="216" value="{{ entries.width_mm }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="height_mm">Height (mm)</label>
+                    <input type="number" id="height_mm" name="height_mm" class="form-control" step="0.1" min="30" max="279.4" value="{{ entries.height_mm }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="digit_boxes">Account-number boxes</label>
+                    <input type="number" id="digit_boxes" name="digit_boxes" class="form-control" step="1" min="0" max="20" value="{{ entries.digit_boxes }}">
+                </div>
+            </div>
+            <fieldset class="form-group">
+                <legend>Fields this form prints</legend>
+                {% for k in field_keys %}
+                <label style="display:block;"><input type="checkbox" name="fields" value="{{ k }}"{{ ' checked' if k in entries.fields else '' }}> {{ field_labels[k] }}</label>
+                {% endfor %}
+                <small class="text-muted">A field left unticked never prints. Positions are set on the slip page (Edit Layout).</small>
+            </fieldset>
+            <div class="form-group">
+                <label for="feed_note">Feed note</label>
+                <input type="text" id="feed_note" name="feed_note" class="form-control" maxlength="300" value="{{ entries.feed_note }}"
+                       placeholder="Face up, Metrobank logo first, against the left guide.">
+                <small class="text-muted">Shown on the slip page, never printed.</small>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">{{ 'Update' if form else 'Create' }}</button>
+                <a href="{{ url_for('deposit_slip_forms.list_forms') }}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

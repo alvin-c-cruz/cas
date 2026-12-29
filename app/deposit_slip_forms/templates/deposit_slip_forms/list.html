@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Deposit Slip Forms{% endblock %}
+{% block page_title %}Deposit Slip Forms{% endblock %}
+{% block content %}
+{#- SLIP-NEW (approved 8 Dec 2026): a bank's slip form is made here, then laid out on a slip page (choose it in the
+    form picker, Edit Layout). A used form is deactivated, never deleted. -#}
+<div class="content-header">
+    <div class="page-actions">
+        <a href="{{ url_for('deposit_slip_forms.create') }}" class="btn btn-primary">+ Create Form</a>
+        <a href="{{ url_for('deposit_slip_forms.import_forms') }}" class="btn btn-secondary">Import</a>
+        <a href="{{ url_for('deposit_slip_forms.export_all') }}" class="btn btn-secondary" title="Every active form with its layout, as one file">Export All</a>
+    </div>
+</div>
+<div class="card">
+    <div class="card-body">
+        <table class="data-table">
+            <thead>
+                <tr><th>Name</th><th>Key</th><th>Bank names</th><th>Size (mm)</th><th>Boxes</th><th>Test-printed</th>
+                    <th>Status</th><th>Used by</th><th></th></tr>
+            </thead>
+            <tbody>
+                {% for f, u, used in rows %}
+                <tr>
+                    <td>{{ f.name }}</td>
+                    <td><code>{{ f.key }}</code></td>
+                    <td>{{ f.bank_name_list() | join(', ') }}</td>
+                    <td>{{ f.width_mm }} &times; {{ f.height_mm }}</td>
+                    <td>{{ f.digit_boxes or '' }}</td>
+                    <td>{% if f.test_printed %}Yes{% if f.test_printed_by %} ({{ f.test_printed_by }}){% endif %}{% else %}Not yet{% endif %}</td>
+                    <td>{{ 'Active' if f.is_active else 'Retired' }}</td>
+                    <td data-used="{{ used }}">{{ used }}</td>
+                    <td style="white-space:nowrap;">
+                        <a href="{{ url_for('deposit_slip_forms.edit', id=f.id) }}" class="btn btn-secondary btn-sm">Edit</a>
+                        <a href="{{ url_for('deposit_slip_forms.export_one', id=f.id) }}" class="btn btn-secondary btn-sm" title="This form with its layout, as a file">Export</a>
+                        <form method="post" action="{{ url_for('deposit_slip_forms.toggle_test_printed', id=f.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-secondary btn-sm">{{ 'Clear test-printed' if f.test_printed else 'Mark test-printed' }}</button>
+                        </form>
+                        <form method="post" action="{{ url_for('deposit_slip_forms.toggle_active', id=f.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-secondary btn-sm">{{ 'Deactivate' if f.is_active else 'Reactivate' }}</button>
+                        </form>
+                        {% if used == 'not used' %}
+                        <form method="post" action="{{ url_for('deposit_slip_forms.delete', id=f.id) }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-danger btn-sm" title="Only a form nothing has used can be deleted">Delete</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="empty-state-cell"><p>No deposit slip forms.</p></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

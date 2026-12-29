@@ -148,7 +148,8 @@
                 </div>
                 <div class="form-row-2">
                     {{ render_field(form.bank_account_number) }}
-                    {{ render_field(form.deposit_slip_form) }}
+                    <div>{{ render_field(form.deposit_slip_form) }}
+                    {% if current_user.has_full_access %}<small><a href="{{ url_for('deposit_slip_forms.list_forms') }}" target="_blank">Deposit Slip Forms</a></small>{% endif %}</div>
                 </div>
                 <div class="form-row-2">
                     {{ render_field(form.check_payee_name) }}

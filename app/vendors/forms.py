@@ -12,9 +12,10 @@ class VendorForm(FlaskForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        from app.common.deposit_slip import FORMS
-        self.deposit_slip_form.choices = [('', '— follow bank name')] + [
-            (key, form['label']) for key, form in FORMS.items()]
+        # The active slip forms, plus this vendor's own if it was retired (SLIP-NEW, section 5).
+        from app.common.deposit_slip import picker_forms
+        current = getattr(kwargs.get('obj'), 'deposit_slip_form', None)
+        self.deposit_slip_form.choices = [('', '— follow bank name')] + picker_forms(current)
         if self.deposit_slip_form.data is None:      # a NULL vendor, or a post without the field
             self.deposit_slip_form.data = ''
 

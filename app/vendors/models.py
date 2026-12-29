@@ -47,7 +47,7 @@ class Vendor(db.Model):
     bank_account_name = db.Column(db.String(200))
     bank_account_number = db.Column(db.String(50))
     # The bank form this vendor's CDV deposit slip opens on, a key of
-    # app.common.deposit_slip.FORMS; NULL follows bank_name (owner, 10 Nov 2026: "VS-1 A").
+    # a deposit_slip_forms key (SLIP-NEW); NULL follows bank_name (owner, 10 Nov 2026: "VS-1 A").
     deposit_slip_form = db.Column(db.String(30))
 
     # Postal code
@@ -93,8 +93,9 @@ class Vendor(db.Model):
     @property
     def deposit_slip_label(self):
         """The name of the slip form set on this vendor, or '' when it follows the bank name."""
-        from app.common.deposit_slip import FORMS
-        return FORMS.get(self.deposit_slip_form or '', {}).get('label', '')
+        from app.common.deposit_slip import get_form
+        form = get_form(self.deposit_slip_form)
+        return form.label if form is not None else ''
 
     # Timestamps
     created_at = db.Column(db.DateTime, default=ph_now)

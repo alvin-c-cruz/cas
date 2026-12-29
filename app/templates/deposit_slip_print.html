@@ -4,23 +4,26 @@
 <meta charset="UTF-8">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <title>{{ title }}</title>
-{#- A deposit slip printed over the bank's pre-printed slip (app/common/deposit_slip.py).
-    The cheque page's markup (print_check.html), so the cheque designer edits it unchanged;
-    the slip adds an editable value per field, a print-date box, the form picker and a
-    whole-print nudge applied on paper only. -#}
+{#- A deposit slip printed over the bank's pre-printed slip (app/common/deposit_slip.py). The slip is drawn at
+    its form's size (.ds-slip) on the Letter sheet; every field sits in it in mm from the slip's top-left, and the
+    whole-print nudge moves and turns .ds-slip on paper only, about its top-left (SLIP-NEW, approved 8 Dec 2026:
+    app-docs/superpowers/specs/2026-12-08-deposit-slip-user-forms-design.md). An editable value per field, a
+    print-date box, the form picker; for full access the slip designer (deposit_slip_designer.js). -#}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cd_check_designer.css') }}?v=2">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body { color: #000; background: #eee; }  /* font-family is on the <body> tag (see print_check.html) */
   .pp-canvas { position: relative; margin: 16px auto; background: #fff; }
+  .ds-slip { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  @media screen { .ds-slip { outline: 1px dashed #90a4ae; } }
   .pp-el { position: absolute; white-space: nowrap; line-height: 1; }
+  .ds-box { text-align: center; }
   .pp-canvas.pp-editing .pp-el { outline: 1px dashed #2e7d32; cursor: move; }
   .pp-canvas.pp-editing .pp-el:hover { outline: 2px solid #2e7d32; background: rgba(46,125,50,.06); }
   .pp-canvas.pp-editing .pp-el:empty::before { content: attr(data-label); color: #bbb; font-style: italic; }
   .pp-field-hidden { display: none; }
   .pp-canvas.pp-editing .pp-field-hidden { display: block; opacity: .4; }
   .pp-canvas.pp-editing .pp-text { outline: 1px dotted #1565c0; }
-  .pp-canvas.pp-editing .pp-text[contenteditable="true"] { outline: 2px solid #1565c0; cursor: text; background: #fff; }
   .pp-col-controls { max-width: 816px; margin: 8px auto 0; display: none; flex-wrap: wrap; gap: 12px; font-size: 12px; align-items: center; }
   .pp-col-controls.pp-show { display: flex; }
   .pp-col-controls label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
@@ -33,8 +36,10 @@
   .ds-values label.ds-date { display: flex; gap: 6px; align-items: center; }
   .ds-values input[type=text] { padding: 4px 6px; border: 1px solid #bbb; border-radius: 3px; font: inherit; color: #000; }
   .ds-deposit-to { max-width: 816px; margin: 10px auto 0; font: bold 14px Arial, sans-serif; color: #0d3c61; }
-  .ds-notice { max-width: 816px; margin: 10px auto 0; padding: 8px 12px; border: 1px solid #e0b252; border-radius: 4px;
+  .ds-notice, .ds-alert { max-width: 816px; margin: 10px auto 0; padding: 8px 12px; border: 1px solid #e0b252; border-radius: 4px;
                background: #fff4d6; color: #5c4200; font: 13px Arial, sans-serif; }
+  @media screen { #ppCanvas [data-too-long] { outline: 2px solid #c62828 !important; } }
+  .ds-feed { max-width: 816px; margin: 8px auto 0; font: 13px Arial, sans-serif; color: #0d3c61; }
   .btn { padding: 8px 16px; border: none; border-radius: 4px; font-size: 13px; cursor: pointer; color: #fff; text-decoration: none; display: inline-block; }
   .btn-print { background: #1565c0; } .btn-close { background: #666; } .btn-edit { background: #2e7d32; }
   .ds-keep { display: grid; gap: 4px; align-content: end; justify-items: start; }
@@ -46,22 +51,24 @@
     .screen-only { display: none !important; }
     .pp-canvas { margin: 0; }
   }
-  @media print { .pp-el { transform: translate(var(--ds-dx), var(--ds-dy)); } }
+  @media print { .ds-slip { transform: translate(var(--ds-dx), var(--ds-dy)) rotate(var(--ds-rot)); } }
 </style>
 <style id="ppPageStyle">@page { size: 8.5in 11in; margin: 0; }</style>
 </head>
+{%- set nudge = layout.page.nudge %}
 <body style="font-family: {{ layout.page.fontFamily }};" data-can-edit="{{ 'true' if can_edit_layout else 'false' }}" data-paper="letter">
 
 <div class="pp-toolbar screen-only">
   <button type="button" class="btn btn-print" onclick="window.print()">Print</button>
   <button type="button" class="btn btn-close" onclick="window.close()">Close</button>
   <select id="dsForm" data-url="{{ form_url }}" title="Bank form">
-    {% for key, form in forms.items() %}
-    <option value="{{ key }}"{{ ' selected' if key == form_key else '' }}>{{ form.label }}</option>
+    {% for key, label in forms %}
+    <option value="{{ key }}"{{ ' selected' if key == form_key else '' }}>{{ label }}</option>
     {% endfor %}
   </select>
   {% if can_edit_layout %}
   <button type="button" id="editLayoutBtn" class="btn btn-edit">Edit Layout</button>
+  <a href="{{ url_for('deposit_slip_forms.list_forms') }}" target="_blank" title="Create a new bank's slip form, or change one">Deposit Slip Forms</a>
   <select id="ppFontFamily" class="screen-only" style="display:none;">
     {% for group, fonts in font_groups %}
     <optgroup label="{{ group }}">
@@ -76,9 +83,10 @@
     <option value="{{ key }}" {{ 'selected' if key == layout.dateFormat else '' }}>{{ date_labels[key] }}</option>
     {% endfor %}
   </select>
-  <span id="ppOffsetWrap" style="display:none;" title="Moves the whole print on paper; + is right / down">
-    Nudge print (mm): X <input type="number" id="ppOffsetX" step="0.1" value="{{ layout.page.offsetX }}">
-    Y <input type="number" id="ppOffsetY" step="0.1" value="{{ layout.page.offsetY }}">
+  <span id="dsNudgeWrap" style="display:none;" title="Moves and turns the whole print on paper, about the slip's top-left; + is right / down / clockwise">
+    Nudge print (mm): X <input type="number" id="dsNudgeX" step="0.01" min="-20" max="20" value="{{ nudge.x_mm }}">
+    Y <input type="number" id="dsNudgeY" step="0.01" min="-20" max="20" value="{{ nudge.y_mm }}">
+    Rotate (°) <input type="number" id="dsNudgeR" step="0.01" min="-3" max="3" value="{{ nudge.rotate_deg }}">
   </span>
   {% endif %}
   <span class="hint">Letter, margins None. Feed the slip at the top-left.</span>
@@ -89,10 +97,31 @@
 {% if notice %}
 <div class="ds-notice screen-only" role="status">{{ notice }}</div>
 {% endif %}
+{% if not form.test_printed %}
+{#- HS-8: a form nobody has checked on a real slip yet. -#}
+<div class="ds-alert screen-only" role="status">This form has not been test-printed yet. Print it once over a blank
+  slip and check it before using it for a deposit; a full-access user then marks it test-printed under Deposit Slip Forms.</div>
+{% endif %}
+{% if form.feed_note %}
+<div class="ds-feed screen-only">Feed: {{ form.feed_note }}</div>
+{% endif %}
+{% if words %}
+{#- HS-11: on screen only, to check against the cheque. -#}
+<div class="ds-feed screen-only" id="dsWords">Amount in words: {{ words }}</div>
+{% endif %}
+<div id="dsFitNotice" class="ds-alert screen-only" role="status" style="display:none"></div>
+{% if layout.account_boxes %}
+<div id="dsBoxNotice" class="ds-alert screen-only" role="status"{% if not box_notice %} style="display:none"{% endif %}>{{ box_notice }}</div>
+{% endif %}
 
 <div class="ds-values screen-only">
+  {% if form.carries('deposit_date') %}
   <label class="ds-date"><input type="checkbox" id="dsPrintDate"> Print date
     <input type="date" id="dsDate" value="{{ today.isoformat() }}"></label>
+  {% else %}
+  {#- HS-7: nothing on this form takes the date. -#}
+  <div id="dsNoDate" class="ds-source">This form has no Date box: write the date by hand.</div>
+  {% endif %}
   {% for key in ['account_name', 'account_number', 'total_amount', 'check_bank', 'check_number', 'check_amount'] %}
   <label>{{ field_labels[key] }}
     <input type="text" class="ds-value" data-for="{{ key }}" value="{{ values[key] }}"></label>
@@ -126,27 +155,80 @@
 {% endif %}
 
 <div class="pp-canvas" id="ppCanvas" data-save-url="{{ save_url }}" data-date-format="{{ layout.dateFormat }}"
-     style="width:816px;height:1056px;--ds-dx:{{ layout.page.offsetX }}mm;--ds-dy:{{ layout.page.offsetY }}mm;">
+     data-layout='{{ layout | tojson }}' style="width:215.9mm;height:279.4mm;">
+  <div class="ds-slip" id="dsSlip" data-width-mm="{{ form.width_mm }}" data-height-mm="{{ form.height_mm }}"
+       style="width:{{ form.width_mm }}mm;height:{{ form.height_mm }}mm;--ds-dx:{{ nudge.x_mm }}mm;--ds-dy:{{ nudge.y_mm }}mm;--ds-rot:{{ nudge.rotate_deg }}deg;">
   {% for key, f in layout.fields.items() %}
-  <div class="pp-el{{ ' pp-field-hidden' if f.hidden else '' }}" data-el="{{ key }}" data-label="{{ field_labels[key] }}" style="left:{{ f.x }}px;top:{{ f.y }}px;width:{{ f.width }}px;font-size:{{ f.fontSize }}px;font-weight:{{ 'bold' if f.bold else 'normal' }};text-align:{{ f.align }};">{{ values[key] }}</div>
+  <div class="pp-el{{ ' pp-field-hidden' if f.hidden else '' }}" data-el="{{ key }}" data-label="{{ field_labels[key] }}" data-pt="{{ f.font_pt }}" style="left:{{ f.x_mm }}mm;top:{{ f.top_mm }}mm;width:{{ f.width_mm }}mm;font-size:{{ f.font_pt }}pt;font-weight:{{ 'bold' if f.bold else 'normal' }};text-align:{{ f.align }};">{{ values[key] }}</div>
   {% endfor %}
+  {% if layout.account_boxes %}{% set b = layout.account_boxes %}
+  {% for x in b.xs_mm %}
+  <div class="pp-el ds-box{{ ' pp-field-hidden' if b.hidden else '' }}" data-box="{{ loop.index }}" data-label="{{ loop.index }}" style="left:{{ x }}mm;top:{{ b.top_mm }}mm;width:{{ b.box_width_mm }}mm;font-size:{{ b.font_pt }}pt;font-weight:{{ 'bold' if b.bold else 'normal' }};">{{ digits[loop.index0] }}</div>
+  {% endfor %}
+  {% endif %}
   {% for t in layout.texts %}
-  <div class="pp-el pp-text{{ ' pp-field-hidden' if t.hidden else '' }}" data-text="{{ t.id }}" data-label="{{ t.text }}"
-       style="left:{{ t.x }}px;top:{{ t.y }}px;font-size:{{ t.fontSize }}px;font-weight:{{ 'bold' if t.bold else 'normal' }};">{{ t.text }}</div>
+  <div class="pp-el pp-text{{ ' pp-field-hidden' if t.hidden else '' }}" data-text="{{ t.id }}" data-label="{{ t.text }}" data-pt="{{ t.font_pt }}"
+       style="left:{{ t.x_mm }}mm;top:{{ t.top_mm }}mm;width:{{ t.width_mm }}mm;font-size:{{ t.font_pt }}pt;font-weight:{{ 'bold' if t.bold else 'normal' }};text-align:{{ t.align }};">{{ t.text }}</div>
   {% endfor %}
+  </div>
 </div>
 
 <script>
 (function () {
   var canvas = document.getElementById('ppCanvas');
   function field(key) { return canvas.querySelector('.pp-el[data-el="' + key + '"]'); }
-  // A typed value changes this print only; nothing is saved.
+  // The account-number boxes take the digits, one per box; a count that differs leaves every box blank and
+  // says why (SN-BOX A, owner 8 Dec 2026). The same rule as app/common/deposit_slip.py box_digits().
+  var boxNotice = document.getElementById('dsBoxNotice');
+  function fillBoxes(number) {
+    var boxes = canvas.querySelectorAll('.ds-box');
+    if (!boxes.length) return;
+    var d = (number || '').replace(/[^0-9]/g, '');
+    var fits = d.length === boxes.length;
+    boxes.forEach(function (b, i) { b.textContent = fits ? d.charAt(i) : ''; });
+    if (boxNotice) {
+      boxNotice.textContent = (d && !fits) ? ('The account number has ' + d.length + ' digits; this form has ' +
+        boxes.length + " boxes. Write it by hand or correct the payee's account number.") : '';
+      boxNotice.style.display = (d && !fits) ? '' : 'none';
+    }
+  }
+  // A typed value changes this print only; nothing is saved. Total Deposit follows Total Amount.
   document.querySelectorAll('.ds-value').forEach(function (input) {
     input.addEventListener('input', function () {
       var el = field(input.dataset.for);
       if (el) el.textContent = input.value;
+      if (input.dataset.for === 'total_amount') {
+        var dep = field('total_deposit');
+        if (dep) dep.textContent = input.value;
+      }
+      if (input.dataset.for === 'account_number') fillBoxes(input.value);
+      window.dsFitAll();
     });
   });
+  // HS-4: a value too long for its box shrinks, 0.5 pt at a time, down to 7 pt; still too long, it is outlined in
+  // red and named, never cut. Every field starts again from its own size (data-pt) each time.
+  var fitNotice = document.getElementById('dsFitNotice');
+  window.dsFitAll = function () {
+    var long = [];
+    canvas.querySelectorAll('.pp-el[data-el], .pp-el[data-text]').forEach(function (el) {
+      var pt = parseFloat(el.dataset.pt);
+      if (isNaN(pt)) return;
+      el.style.fontSize = pt + 'pt';
+      el.removeAttribute('data-too-long');
+      if (!el.textContent || el.classList.contains('pp-field-hidden')) return;
+      while (el.scrollWidth > el.clientWidth + 0.5 && pt > 7) {
+        pt = Math.max(7, pt - 0.5);
+        el.style.fontSize = pt + 'pt';
+      }
+      if (el.scrollWidth > el.clientWidth + 0.5) { el.setAttribute('data-too-long', ''); long.push(el.dataset.label); }
+    });
+    if (fitNotice) {
+      fitNotice.textContent = long.length ? ('Too long for its box even at 7 pt: ' + long.join(', ') +
+        '. Widen the box or shorten the text.') : '';
+      fitNotice.style.display = long.length ? '' : 'none';
+    }
+  };
+  window.dsFitAll();
   // The date is blank unless "Print date" is ticked (owner, 10 Nov 2026: "CAS-Q3, yes").
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
     'September', 'October', 'November', 'December'];
@@ -167,9 +249,11 @@
     if (el) el.textContent = tick.checked
       ? fmt(day.value, (dateFormat && dateFormat.value) || canvas.dataset.dateFormat) : '';
   }
-  tick.addEventListener('change', showDate);
-  day.addEventListener('input', showDate);
-  if (dateFormat) dateFormat.addEventListener('change', showDate);
+  if (tick) {     // a form without a Date box has no tick (HS-7)
+    tick.addEventListener('change', showDate);
+    day.addEventListener('input', showDate);
+    if (dateFormat) dateFormat.addEventListener('change', showDate);
+  }
   var form = document.getElementById('dsForm');
   form.addEventListener('change', function () {
     location.href = form.dataset.url + '?form=' + encodeURIComponent(form.value);
@@ -229,7 +313,7 @@
 })();
 </script>
 {% if can_edit_layout %}
-<script src="{{ url_for('static', filename='js/cd_check_designer.js') }}?v=7"></script>
+<script src="{{ url_for('static', filename='js/deposit_slip_designer.js') }}?v=1"></script>
 {% endif %}
 {% include '_print_report_button.html' %}
 </body>

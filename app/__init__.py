@@ -275,6 +275,7 @@ def create_app(config_name=None):
     from app.users.approved_emails import ApprovedEmail
     from app.branches.models import Branch
     from app.vendors.models import Vendor
+    from app.deposit_slip_forms.models import DepositSlipForm  # noqa: F401  (SLIP-NEW)
     from app.vat_categories.models import VATCategory, VATCategoryChangeRequest
     from app.sales_vat_categories.models import SalesVATCategory, SalesVATCategoryChangeRequest
     from app.withholding_tax.models import WithholdingTax, WithholdingTaxChangeRequest
@@ -344,6 +345,7 @@ def create_app(config_name=None):
     from app.branches.views import branches_bp
     from app.vendors.views import vendors_bp
     from app.employees.views import employees_bp
+    from app.deposit_slip_forms.views import deposit_slip_forms_bp   # SLIP-NEW
     from app.withholding_certificates.views import withholding_certificates_bp
     from app.vat_categories.views import vat_categories_bp
     from app.sales_vat_categories.views import sales_vat_categories_bp
@@ -400,6 +402,7 @@ def create_app(config_name=None):
     app.register_blueprint(branches_bp)
     app.register_blueprint(vendors_bp)
     app.register_blueprint(employees_bp)
+    app.register_blueprint(deposit_slip_forms_bp)
     app.register_blueprint(withholding_certificates_bp)
     app.register_blueprint(vat_categories_bp, url_prefix='/vat-categories')
     app.register_blueprint(sales_vat_categories_bp, url_prefix='/sales-vat-categories')

@@ -117,7 +117,7 @@ class TestTheForm:
         html = _slip(client, cdv, '?form=bdo_v062019').get_data(as_text=True)
         assert '<option value="bdo_v062019" selected>' in html
         bdo = ds.default_layout('bdo_v062019')['fields']['account_name']
-        assert f'data-el="account_name"' in html and f'left:{bdo["x"]}px;top:{bdo["y"]}px;' in html
+        assert f'data-el="account_name"' in html and f'left:{bdo["x_mm"]}mm;top:{bdo["top_mm"]}mm;' in html
 
     def test_an_unknown_form_is_404(self, client, db_session, admin_user, main_branch):
         cdv = _check_cdv(db_session, main_branch)
@@ -169,12 +169,12 @@ class TestTheLayout:
     def test_full_access_saves_a_forms_layout(self, client, db_session, admin_user, main_branch):
         _open(client, main_branch)
         raw = ds.default_layout('bdo_v062019')
-        raw['fields']['account_name']['x'] = 150
-        raw['page']['offsetY'] = -1.2
+        raw['fields']['account_name']['x_mm'] = 39.69
+        raw['page']['nudge']['y_mm'] = -1.2
         resp = client.post('/cash-disbursements/deposit-slip-layout/bdo_v062019', json=raw)
         assert resp.status_code == 200 and resp.get_json()['ok'] is True
         saved = ds.get_layout('bdo_v062019')
-        assert saved['fields']['account_name']['x'] == 150 and saved['page']['offsetY'] == -1.2
+        assert saved['fields']['account_name']['x_mm'] == 39.69 and saved['page']['nudge']['y_mm'] == -1.2
         assert ds.get_layout('chinabank_bnk108') == ds.default_layout('chinabank_bnk108')   # untouched
 
     def test_others_cannot(self, client, db_session, staff_user, main_branch):
@@ -192,8 +192,8 @@ class TestTheLayout:
         cdv = _check_cdv(db_session, main_branch)
         _open(client, main_branch)
         html = _slip(client, cdv).get_data(as_text=True)
-        assert 'id="editLayoutBtn"' in html and '/static/js/cd_check_designer.js' in html
-        assert 'id="ppOffsetX"' in html and 'id="ppOffsetY"' in html
+        assert 'id="editLayoutBtn"' in html and '/static/js/deposit_slip_designer.js' in html
+        assert 'id="dsNudgeX"' in html and 'id="dsNudgeY"' in html and 'id="dsNudgeR"' in html
 
     def test_staff_print_without_the_designer(self, client, db_session, staff_user, main_branch):
         staff_user.set_branches([main_branch]); db_session.commit()
@@ -202,15 +202,16 @@ class TestTheLayout:
         resp = _slip(client, cdv)
         assert resp.status_code == 200
         html = resp.get_data(as_text=True)
-        assert 'id="editLayoutBtn"' not in html and '/static/js/cd_check_designer.js' not in html
+        assert 'id="editLayoutBtn"' not in html and '/static/js/deposit_slip_designer.js' not in html
 
     def test_the_nudge_moves_the_whole_print_and_only_on_paper(
             self, client, db_session, admin_user, main_branch):
         ds.save_layout('chinabank_bnk108', dict(ds.default_layout('chinabank_bnk108'),
                                                 page={'fontFamily': ds.ALLOWED_FONTS[0],
-                                                      'offsetX': 0.5, 'offsetY': -1.2}), 'admin')
+                                                      'nudge': {'x_mm': 0.5, 'y_mm': -1.2}}), 'admin')
         cdv = _check_cdv(db_session, main_branch)
         _open(client, main_branch)
         html = _slip(client, cdv).get_data(as_text=True)
-        assert '--ds-dx:0.5mm;--ds-dy:-1.2mm;' in html
-        assert '@media print { .pp-el { transform: translate(var(--ds-dx), var(--ds-dy)); } }' in html
+        assert '--ds-dx:0.5mm;--ds-dy:-1.2mm;--ds-rot:0.0deg;' in html
+        assert ('@media print { .ds-slip { transform: translate(var(--ds-dx), var(--ds-dy)) rotate(var(--ds-rot)); } }'
+                in html)       # the whole slip, about its top-left (SLIP-NEW Rotate)

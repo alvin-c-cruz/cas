@@ -42,7 +42,7 @@ def test_an_unexpected_value_is_read_sensibly(value, reads):
     ('app.accounts_payable.forms', 'AccountsPayableForm'), ('app.purchase_orders.forms', 'PurchaseOrderForm'),
     ('app.quotations.forms', 'QuotationForm'),
 ])
-def test_every_form_offers_the_terms_as_days(app, module, form):
+def test_every_form_offers_the_terms_as_days(app, db_session, module, form):   # SLIP-NEW: VendorForm reads deposit_slip_forms
     import importlib
     cls = getattr(importlib.import_module(module), form)
     with app.test_request_context():

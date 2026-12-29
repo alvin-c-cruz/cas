@@ -143,10 +143,10 @@ class TestVendorMaster:
         assert _selected(html, 'deposit_slip_form') == BDO
         m = re.search(r'<select[^>]*name="deposit_slip_form"[^>]*>(.*?)</select>', html, re.S)
         values = re.findall(r'<option[^>]*value="([^"]*)"', m.group(1))
-        assert values == [''] + list(ds.FORMS)
+        assert values == [''] + [f.key for f in ds.active_forms()]
         assert 'follow bank name' in m.group(1)
-        for form in ds.FORMS.values():
-            assert form['label'] in m.group(1)
+        for form in ds.active_forms():
+            assert form.name in m.group(1)
 
     def test_the_detail_page_names_the_form(self, client, db_session, admin_user, main_branch):
         login(client)

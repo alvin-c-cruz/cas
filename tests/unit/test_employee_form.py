@@ -11,7 +11,7 @@ def _formdata(**over):
     return MultiDict(data)
 
 
-def test_valid_minimal(app):
+def test_valid_minimal(app, db_session):   # SLIP-NEW: the slip-form choices are read from deposit_slip_forms
     with app.test_request_context():
         form = EmployeeForm(formdata=_formdata(), meta={'csrf': False})
         form.branch_id.choices = [(1, 'MAIN')]
@@ -19,7 +19,7 @@ def test_valid_minimal(app):
         assert form.validate() is True
 
 
-def test_requires_first_and_last_name(app):
+def test_requires_first_and_last_name(app, db_session):
     with app.test_request_context():
         form = EmployeeForm(formdata=_formdata(first_name='', last_name=''), meta={'csrf': False})
         form.branch_id.choices = [(1, 'MAIN')]
