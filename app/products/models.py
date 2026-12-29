@@ -55,6 +55,13 @@ class Product(db.Model):
     # "KG per unit", invunit_0001 made the unit any unit). Both blank = no second unit.
     inventory_unit_id = db.Column(db.Integer, db.ForeignKey('units_of_measure.id'), nullable=True)
     inventory_qty_per_unit = db.Column(db.Numeric(15, 6), nullable=True)
+    # Packing (PK-1, owner 20 Dec 2026): what one case holds, for the packing line printed under
+    # the item on the SO, Job Order Slip, DR and SI -- e.g. CASE of 50 PACKS 'X 100 G'. All blank =
+    # no packing line. Worked out by app.products.packing and saved on the document line (PK-2 A).
+    case_unit_id = db.Column(db.Integer, db.ForeignKey('units_of_measure.id'), nullable=True)
+    case_content_qty = db.Column(db.Numeric(15, 6), nullable=True)
+    case_content_unit_id = db.Column(db.Integer, db.ForeignKey('units_of_measure.id'), nullable=True)
+    pack_text = db.Column(db.String(60), nullable=True)
     default_account_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
     category_id = db.Column(db.Integer, db.ForeignKey('product_categories.id'), nullable=True)
     standard_cost = db.Column(db.Numeric(15, 2), nullable=True)
@@ -67,6 +74,8 @@ class Product(db.Model):
 
     default_unit_of_measure = db.relationship('UnitOfMeasure', foreign_keys=[default_unit_of_measure_id])
     inventory_unit = db.relationship('UnitOfMeasure', foreign_keys=[inventory_unit_id])
+    case_unit = db.relationship('UnitOfMeasure', foreign_keys=[case_unit_id])
+    case_content_unit = db.relationship('UnitOfMeasure', foreign_keys=[case_content_unit_id])
     default_account = db.relationship('Account', foreign_keys=[default_account_id])
     category = db.relationship('ProductCategory', foreign_keys=[category_id])
     created_by = db.relationship('User', foreign_keys=[created_by_id])
@@ -107,6 +116,13 @@ class Product(db.Model):
             'inventory_unit_code': self.inventory_unit.code if self.inventory_unit else None,
             'inventory_qty_per_unit': (float(self.inventory_qty_per_unit)
                                        if self.inventory_qty_per_unit is not None else None),
+            'case_unit_id': self.case_unit_id,
+            'case_unit_code': self.case_unit.code if self.case_unit else None,
+            'case_content_qty': (float(self.case_content_qty)
+                                 if self.case_content_qty is not None else None),
+            'case_content_unit_id': self.case_content_unit_id,
+            'case_content_unit_code': self.case_content_unit.code if self.case_content_unit else None,
+            'pack_text': self.pack_text,
             'default_account_id': self.default_account_id,
             'category_id': self.category_id,
             'standard_cost': float(self.standard_cost) if self.standard_cost is not None else None,

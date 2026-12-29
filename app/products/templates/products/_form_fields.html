@@ -5,58 +5,70 @@
    and `category_required`. Nothing here may carry a fixed id: the inventory panels are found by data attributes. #}
 {% from "macros.html" import render_field, status_toggle %}
 
-<div class="form-row-2">
-    {{ render_field(form.name, required=True) }}
-</div>
+{# Compact layout (owner, 20 Dec 2026, in the PK-1 rehearsal: "I want the page to be more compact. So the user can see
+   all details in one screen"): four columns, one-line hints, the packing fields in one row. Fields keep the order a
+   reader takes them in, left to right, row by row. Narrow screens fall back to two columns. #}
+<style>
+.pf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 14px; align-items: start; }
+.pf-grid .form-group { margin-bottom: 0; }
+.pf-grid .pf-span-2 { grid-column: span 2; }
+.pf-grid .pf-span-4 { grid-column: 1 / -1; }
+.pf-grid textarea.form-control { min-height: 0; height: auto; }
+.pf-section { grid-column: 1 / -1; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+              color: var(--text-3); border-top: 1px solid var(--border, #e2e8f0); padding-top: 6px; margin-top: 4px; }
+@media (max-width: 760px) { .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
 
-<div class="form-group">
-    {{ render_field(form.customer_code) }}
-    <div class="form-hint">The customer's own code/SKU for this product (e.g. their
-        ERP article number). Prints on documents where the customer expects to see
-        their own code.</div>
-</div>
-
-<div class="form-group">
-    {{ render_field(form.description) }}
-</div>
-
-<div class="form-group">
-    {{ render_field(form.job_order_name) }}
-    <div class="form-hint">Shown on the Job Order Slip instead of the regular
-        name. Leave blank to use the regular name.</div>
-</div>
-
-<div class="form-row-2">
-    {{ render_field(form.default_unit_of_measure_id) }}
-    {{ render_field(form.default_account_id) }}
-</div>
-
-<div class="form-group">
-    {{ form.allowed_unit_ids.label }}
-    {{ form.allowed_unit_ids(class='form-control', multiple=true, size=6, style='height:auto;') }}
-    <div class="form-hint">Leave empty to allow any active unit. Selecting units limits no-PO receiving to those units (the default unit is always allowed). Hold Ctrl (Cmd on Mac) to select multiple.</div>
-</div>
-
-<div class="form-row-2">
-    {{ render_field(form.category_id, required=category_required) }}
-    {{ render_field(form.default_unit_price) }}
-</div>
-
-<div class="form-row-2">
-    {{ render_field(form.standard_cost) }}
-    <div></div>
-</div>
-
-{# COMPANY INVENTORY on the Sales Order and Job Order Slip (owner, 4-5 Nov 2026). #}
-<div class="form-row-2">
-    {{ render_field(form.inventory_unit_id) }}
-    <div>
-        {{ render_field(form.inventory_qty_per_unit) }}
-        <div class="form-hint">How many of the inventory unit make one selling unit:
-            0.1 KG for a 100 g pack, 24 CANS for a box of 24. The Sales Order and Job
-            Order Slip then show each line in this unit too. Leave both blank if not
-            needed.</div>
+<div class="pf-grid">
+    {{ render_field(form.name, required=True, wrapper_class='form-group pf-span-2') }}
+    <div class="form-group">
+        {{ render_field(form.customer_code, wrapper_class='') }}
+        <div class="form-hint">The customer's own code; prints where they expect it.</div>
     </div>
+    {{ status_toggle(form.is_active, label_class='') }}
+
+    <div class="form-group pf-span-2">
+        {{ form.description.label(class='form-label') }}
+        {{ form.description(class='form-control', rows=2, autocomplete='new-password',
+                            **{'data-lpignore': 'true', 'data-form-type': 'other'}) }}
+        {% if form.description.errors %}<div class="field-errors">{% for error in form.description.errors %}<span class="error-message">{{ error }}</span>{% endfor %}</div>{% endif %}
+    </div>
+    <div class="form-group pf-span-2">
+        {{ render_field(form.job_order_name, wrapper_class='') }}
+        <div class="form-hint">On the Job Order Slip instead of the name; blank = the name.</div>
+    </div>
+
+    {{ render_field(form.default_unit_of_measure_id) }}
+    {{ render_field(form.default_unit_price) }}
+    {{ render_field(form.category_id, required=category_required) }}
+    {{ render_field(form.default_account_id) }}
+
+    {{ render_field(form.standard_cost) }}
+    {# COMPANY INVENTORY on the Sales Order and Job Order Slip (owner, 4-5 Nov 2026). #}
+    {{ render_field(form.inventory_unit_id) }}
+    <div class="form-group pf-span-2">
+        {{ render_field(form.inventory_qty_per_unit, wrapper_class='') }}
+        <div class="form-hint">How many inventory units make one selling unit: 0.1 KG per 100 g pack, 24 CANS per box.
+            Both blank if not needed.</div>
+    </div>
+
+    {# Packing line under the item on the SO, Job Order Slip, DR and SI (PK-1, owner 20 Dec 2026). #}
+    <div class="pf-section">Packing line</div>
+    {{ render_field(form.case_unit_id) }}
+    {{ render_field(form.case_content_qty) }}
+    {{ render_field(form.case_content_unit_id) }}
+    {{ render_field(form.pack_text) }}
+    <div class="form-hint pf-span-4" style="margin-top:0;">Prints under the item on the Sales Order, Job Order Slip,
+        Delivery Receipt and Sales Invoice: CASE of 50 PACKS, X 100 G prints 1,250 PACKS as
+        <strong>25 CASES X 50 PACKS X 100 G</strong>; a part case adds the rest (<strong>381 CASES X 16 KG + 4 KG</strong>).
+        Fixed on a document when it is saved. All four blank = no packing line.</div>
+
+    <div class="form-group pf-span-2">
+        {{ form.allowed_unit_ids.label(class='form-label') }}
+        {{ form.allowed_unit_ids(class='form-control', multiple=true, size=3, style='height:auto;') }}
+    </div>
+    <div class="form-hint pf-span-2" style="align-self:end;">Allowed units: empty = any active unit. Limits no-PO
+        receiving to these (the default unit is always allowed). Ctrl-click to pick more than one.</div>
 </div>
 
 {% if module_enabled('inventory') %}
@@ -85,10 +97,6 @@
         unit of measure. Informational only for now.</div>
 </div>
 {% endif %}
-
-<div class="form-group">
-    {{ status_toggle(form.is_active, label_class='') }}
-</div>
 
 {% if module_enabled('inventory') %}
 <script>

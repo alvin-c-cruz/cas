@@ -172,15 +172,22 @@
         {%- elif col.key == 'note' -%}{{ line_note(item) }}
         {%- endif -%}
       </div>
+      {#- PK-1: the saved packing line takes its own band row; every column keeps the row so
+          rows stay aligned, and only the product column prints the text. #}
+      {%- if item.packing_line %}
+      <div class="pp-cell pp-packing" style="height:{{ li.rowHeight }}px;line-height:{{ li.rowHeight }}px;">{% if col.key == 'product' %}{{ item.packing_line }}{% endif %}</div>
+      {%- endif %}
       {% endfor -%}
     </div>
     {% endfor %}
   </div>
   {# Closing line, one row below the last line item. #}
   {% set em = li.endMarker %}
+  {# PK-1: a packing row is a band row too, so the marker sits below it. #}
+  {% set band_rows = (invoice.line_items | length) + (invoice.line_items | selectattr('packing_line') | list | length) %}
   <div class="pp-el pp-endmark{{ ' pp-field-hidden' if not em.visible else '' }}" data-endmark="1" data-label="End marker"
-       data-rows="{{ invoice.line_items | length }}" data-dy="{{ em.dy }}"
-       style="left:{{ em.x }}px;top:{{ li.y + (invoice.line_items | length) * li.rowHeight + em.dy }}px;height:{{ li.rowHeight }}px;line-height:{{ li.rowHeight }}px;font-size:{{ li.fontSize }}px;font-weight:{{ 'bold' if li.bold else 'normal' }};">{{ em.text }}</div>
+       data-rows="{{ band_rows }}" data-dy="{{ em.dy }}"
+       style="left:{{ em.x }}px;top:{{ li.y + band_rows * li.rowHeight + em.dy }}px;height:{{ li.rowHeight }}px;line-height:{{ li.rowHeight }}px;font-size:{{ li.fontSize }}px;font-weight:{{ 'bold' if li.bold else 'normal' }};">{{ em.text }}</div>
 </div>
 
 {% if can_edit_layout %}

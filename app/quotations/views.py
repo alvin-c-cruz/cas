@@ -404,6 +404,9 @@ def accept(id):
                                         if (up is not None and qi.quantity is not None) else qi.amount,
                                 vat_category=vat_cat, vat_rate=vat_rate)
             si.calculate_amounts()
+            # PK-2 A: the packing line is worked out now, when the line is saved, and kept.
+            from app.products.packing import line_packing
+            si.packing_line = line_packing(si)
             so.line_items.append(si)
         so.calculate_totals()
         db.session.add(so); db.session.flush()

@@ -186,9 +186,12 @@ def get_active_products():
     from app.products.models import Product
     # inventory_unit too (5 Nov 2026): to_dict() reads its code for the SO form's
     # COMPANY INVENTORY columns -- the same detach hazard as default_unit_of_measure.
+    # case_unit and case_content_unit too (PK-1, 20 Dec 2026): to_dict() reads their codes.
     return (Product.query
             .options(joinedload(Product.default_unit_of_measure),
                      joinedload(Product.inventory_unit),
+                     joinedload(Product.case_unit),
+                     joinedload(Product.case_content_unit),
                      selectinload(Product.allowed_units))
             .filter_by(is_active=True)
             .order_by(Product.code)

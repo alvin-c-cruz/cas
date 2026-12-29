@@ -109,6 +109,9 @@ class DeliveryReceiptItem(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=True)  # snapshot for print
     product = db.relationship('Product', foreign_keys=[product_id])
     delivered_quantity = db.Column(db.Numeric(15, 4), nullable=False)
+    # PK-1/PK-2 A: the packing line, worked out from the product's packing when the line is
+    # SAVED (app.products.packing.line_packing) and kept, so a reprint matches the issued paper.
+    packing_line = db.Column(db.String(200), nullable=True)
 
     # The `qty_fmt` filter (app.utils.format_line_qty) duck-types a line item on
     # `quantity` / `unit_of_measure` / `uom_text`. A DR line's quantity is the

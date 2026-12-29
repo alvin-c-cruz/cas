@@ -290,6 +290,7 @@
                             {% else %}
                                 —
                             {% endif %}
+                            {% if item.packing_line %}<div class="packing-line" style="color:var(--text-2);">{{ item.packing_line }}</div>{% endif %}
                         </td>
                         <td style="text-align:right; font-family:var(--mono);">
                             {{ item | qty_fmt('—') }}

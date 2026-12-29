@@ -113,6 +113,7 @@
             {%- set soi = item.sales_order_item -%}
             {%- if soi and soi.product %}{{ soi.product.name }}
             {%- elif item.product %}{{ item.product.name }}{% endif -%}
+            {% if item.packing_line %}<div class="packing-line" style="color:var(--text-2);">{{ item.packing_line }}</div>{% endif %}
           </td>
           <td>{{ item.to_dict()['uom'] or '' }}</td>
           {# No order line (DR-NOSO): nothing was ordered. #}

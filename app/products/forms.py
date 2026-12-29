@@ -40,6 +40,16 @@ class ProductForm(FlaskForm):
     inventory_qty_per_unit = DecimalField('Inventory Qty per Unit', places=None,
                                           validators=[Optional(), NumberRange(min=0.000001,
                                               message='Inventory qty per unit must be more than zero.')])
+    # Packing (PK-1, owner 20 Dec 2026): what one case holds, for the packing line printed under
+    # the item on the SO, Job Order Slip, DR and SI, e.g. CASE of 50 PACKS, pack text 'X 100 G'.
+    # The case unit, content and content unit go together -- see validate_case_unit_id; the same
+    # validate_choice=False reasoning as the inventory unit above.
+    case_unit_id = SelectField('Case Unit', default='', validate_choice=False)
+    case_content_qty = DecimalField('Content per Case', places=None,
+                                    validators=[Optional(), NumberRange(min=0.000001,
+                                        message='Content per case must be more than zero.')])
+    case_content_unit_id = SelectField('Content Unit', default='', validate_choice=False)
+    pack_text = StringField('Pack Text', validators=[Optional(), Length(max=60)])
     default_account_id = SelectField('Default Account', validators=[Optional()], default='')
     category_id = SelectField('Category', validators=[Optional()], default='')
     standard_cost = DecimalField('Standard Cost (₱)', places=2,
@@ -97,6 +107,27 @@ class ProductForm(FlaskForm):
                                   '(how many of it make one selling unit).')
         if has_qty and not has_unit:
             raise ValidationError('Pick the Inventory Unit the quantity is counted in.')
+
+    def validate_case_unit_id(self, field):
+        """PK-1: the case unit, the content per case and its unit go together; the pack text only
+        with them. Blank, None and the coerced 'None' all mean no unit."""
+        def pick(f):
+            value = '' if f.data in (None, '', 'None') else str(f.data)
+            if value and value not in {str(v) for v, _label in (f.choices or [])}:
+                raise ValidationError('Not a valid choice.')
+            return value
+        case_unit, content_unit = pick(field), pick(self.case_content_unit_id)
+        has_qty = self.case_content_qty.data is not None or bool(
+            self.case_content_qty.raw_data and self.case_content_qty.raw_data[0].strip())
+        has_text = bool((self.pack_text.data or '').strip())
+        if not (case_unit or content_unit or has_qty or has_text):
+            return
+        if not (case_unit and content_unit and has_qty):
+            raise ValidationError('For the packing line, fill the Case Unit, the Content per Case and '
+                                  'its Content Unit together (e.g. CASE of 50 PACKS), or leave all '
+                                  'four blank.')
+        if case_unit == content_unit:
+            raise ValidationError('The Case Unit and the Content Unit must differ (a CASE holds PACKS).')
 
     def validate_track_inventory(self, field):
         """When inventory tracking is on, a costing method + cost basis are required.

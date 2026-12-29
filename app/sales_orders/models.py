@@ -234,6 +234,9 @@ class SalesOrderItem(db.Model):
     closed_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     closed_at = db.Column(db.DateTime, nullable=True)
     closed_reason = db.Column(db.String(500), nullable=True)
+    # PK-1/PK-2 A: the packing line, worked out from the product's packing when the line is
+    # SAVED (app.products.packing.line_packing) and kept, so a reprint matches the issued paper.
+    packing_line = db.Column(db.String(200), nullable=True)
 
     line_total = db.Column(db.Numeric(15, 2), default=0.00, nullable=False)
     vat_amount = db.Column(db.Numeric(15, 2), default=0.00, nullable=False)

@@ -1301,6 +1301,9 @@ def _parse_and_attach_line_items(invoice, line_items_json, assign_invoice_id=Fal
         if assign_invoice_id:
             line_item.invoice_id = invoice.id
         line_item.calculate_amounts()
+        # PK-2 A: the packing line is worked out now, when the line is saved, and kept.
+        from app.products.packing import line_packing
+        line_item.packing_line = line_packing(line_item)
         invoice.line_items.append(line_item)
 
 

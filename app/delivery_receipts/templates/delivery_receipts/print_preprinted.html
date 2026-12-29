@@ -180,6 +180,11 @@
         {%- elif col.key == 'quantity' -%}{{ item | qty_fmt }}
         {%- endif -%}
       </div>
+      {#- PK-1: the saved packing line takes its own band row; every column keeps the row so
+          rows stay aligned, and only the product column prints the text. #}
+      {%- if item.packing_line %}
+      <div class="pp-cell pp-packing" style="height:{{ li.rowHeight }}px;line-height:{{ li.rowHeight }}px;">{% if col.key == 'product' %}{{ item.packing_line }}{% endif %}</div>
+      {%- endif %}
       {% endfor -%}
     </div>
     {% endfor %}

@@ -26,6 +26,8 @@ def _populate_choices(form):
         [('', '— None —')] + [(str(u.id), f'{u.code} — {u.name}') for u in units]
     )
     form.inventory_unit_id.choices = form.default_unit_of_measure_id.choices[:]   # `list` is a view here
+    form.case_unit_id.choices = form.default_unit_of_measure_id.choices[:]
+    form.case_content_unit_id.choices = form.default_unit_of_measure_id.choices[:]
     form.allowed_unit_ids.choices = [(u.id, f'{u.code} — {u.name}') for u in units]
     form.default_account_id.choices = (
         [('', '— None —')] + [(str(a.id), f'{a.code} — {a.name}') for a in accounts]
@@ -106,6 +108,10 @@ def create():
             default_unit_price=form.default_unit_price.data,
             inventory_unit_id=_int_or_none(form.inventory_unit_id.data),
             inventory_qty_per_unit=form.inventory_qty_per_unit.data,
+            case_unit_id=_int_or_none(form.case_unit_id.data),
+            case_content_qty=form.case_content_qty.data,
+            case_content_unit_id=_int_or_none(form.case_content_unit_id.data),
+            pack_text=(form.pack_text.data or '').strip().upper() or None,
             default_account_id=_int_or_none(form.default_account_id.data),
             category_id=_int_or_none(form.category_id.data),
             standard_cost=form.standard_cost.data,
@@ -152,6 +158,9 @@ def edit(id):
         form.default_unit_of_measure_id.data = str(p.default_unit_of_measure_id or '')
         form.inventory_unit_id.data = str(p.inventory_unit_id or '')
         form.inventory_qty_per_unit.data = _trimmed(p.inventory_qty_per_unit)
+        form.case_unit_id.data = str(p.case_unit_id or '')
+        form.case_content_qty.data = _trimmed(p.case_content_qty)
+        form.case_content_unit_id.data = str(p.case_content_unit_id or '')
         form.default_account_id.data = str(p.default_account_id or '')
         form.category_id.data = str(p.category_id or '')
         form.costing_method.data = p.costing_method or ''
@@ -166,6 +175,10 @@ def edit(id):
         p.default_unit_price = form.default_unit_price.data
         p.inventory_unit_id = _int_or_none(form.inventory_unit_id.data)
         p.inventory_qty_per_unit = form.inventory_qty_per_unit.data
+        p.case_unit_id = _int_or_none(form.case_unit_id.data)
+        p.case_content_qty = form.case_content_qty.data
+        p.case_content_unit_id = _int_or_none(form.case_content_unit_id.data)
+        p.pack_text = (form.pack_text.data or '').strip().upper() or None
         p.default_account_id = _int_or_none(form.default_account_id.data)
         p.category_id = _int_or_none(form.category_id.data)
         p.standard_cost = form.standard_cost.data

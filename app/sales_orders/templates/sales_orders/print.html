@@ -305,13 +305,18 @@
         <td class="amount inv">{% if item.inventory_unit_price is not none %}{{ '{:,.2f}'.format(item.inventory_unit_price) }}{% endif %}</td>
         <td class="amount">{{ '{:,.2f}'.format(item.amount) }}</td>
       </tr>
+      {# PK-1: the packing line saved on the line (PK-2 A), one grid row under the item. #}
+      {% if item.packing_line %}
+      <tr class="so-packing"><td></td><td>{{ item.packing_line }}</td><td></td><td></td><td></td><td class="inv"></td><td class="inv"></td><td class="inv"></td><td></td></tr>
+      {% endif %}
       {% endfor %}
       {# Pad to a 10-row grid so every printed order has the same body, the way
          a pre-printed pad does. range() of a negative number is empty, so an
          order with MORE than 10 lines prints all of them -- 10 is a minimum,
          never a cap: silently dropping lines off a printed order would be far
          worse than a short page. #}
-      {% for _ in range(10 - so.line_items|length) %}
+      {# A packing row takes a grid row, so the filler counts it (PK-1). #}
+      {% for _ in range(10 - so.line_items|length - (so.line_items|selectattr('packing_line')|list|length)) %}
       <tr class="so-filler"><td></td><td></td><td></td><td></td><td></td><td class="inv"></td><td class="inv"></td><td class="inv"></td><td></td></tr>
       {% endfor %}
     </tbody>

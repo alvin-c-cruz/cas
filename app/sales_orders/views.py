@@ -110,6 +110,9 @@ def _submitted_line_items():
     return items if isinstance(items, _LIST) else []
 
 
+from app.products.packing import line_packing  # noqa: E402
+
+
 def _assign_so_line_fields(so, item, d, idx):
     """Coerce + assign one submitted line's fields onto *item* (new or existing).
 
@@ -155,6 +158,8 @@ def _assign_so_line_fields(so, item, d, idx):
     problem = so_line_inventory_problem(product_id, item.unit_of_measure_id, item.uom_text)
     if problem:
         raise ValueError(f'Line {idx}: {problem}')
+    # PK-2 A: the packing line is worked out now, when the line is saved, and kept.
+    item.packing_line = line_packing(item)
     return True
 
 

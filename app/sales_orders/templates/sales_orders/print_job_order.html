@@ -119,7 +119,7 @@
           <td>{{ item.unit_of_measure.code if item.unit_of_measure else (item.uom_text or '—') }}</td>
           <td class="qty">{{ item.inventory_quantity | qty_num }}</td>
           <td>{{ item.inventory_unit_code or '' }}</td>
-          <td>{% if item.product %}{{ item.product.job_order_name or item.product.name }}{% else %}—{% endif %}</td>
+          <td>{% if item.product %}{{ item.product.job_order_name or item.product.name }}{% else %}—{% endif %}{% if item.packing_line %}<div class="packing-line">{{ item.packing_line }}</div>{% endif %}</td>
           <td>{{ so.customer_po_number or '—' }}</td>
           <td>{{ item.delivery_date.strftime('%d-%b-%Y') if item.delivery_date else '—' }}</td>
           <td>{{ item.delivery_site.name if item.delivery_site else '—' }}</td>

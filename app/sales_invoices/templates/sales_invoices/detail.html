@@ -293,6 +293,7 @@
                     {% if module_enabled('products') %}
                     <td style="font-size:12px; color:var(--text-2);">
                         {% if item.product %}{{ item.product.name }}{% else %}—{% endif %}
+                        {% if item.packing_line %}<div class="packing-line" style="color:var(--text-2);">{{ item.packing_line }}</div>{% endif %}
                     </td>
                     {% endif %}
                     {% if module_enabled('units_of_measure') %}

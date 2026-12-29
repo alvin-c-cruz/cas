@@ -268,6 +268,9 @@ class SalesInvoiceItem(db.Model):
     withholding_tax = db.relationship('WithholdingTax', foreign_keys=[wt_id])
     wt_rate = db.Column(db.Numeric(5, 2), nullable=True)
     wt_amount = db.Column(db.Numeric(15, 2), default=Decimal('0.00'), nullable=False)
+    # PK-1/PK-2 A: the packing line, worked out from the product's packing when the line is
+    # SAVED (app.products.packing.line_packing) and kept, so a reprint matches the issued paper.
+    packing_line = db.Column(db.String(200), nullable=True)
 
     def __repr__(self):
         return f'<SalesInvoiceItem {self.invoice_id}-{self.line_number}>'

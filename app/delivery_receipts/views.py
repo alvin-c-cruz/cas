@@ -219,6 +219,9 @@ def _render_form(dr, form, eligible):
         existing=_submitted_existing_lines() if posted else _existing_lines(dr), **direct)
 
 
+from app.products.packing import line_packing  # noqa: E402
+
+
 def _parse_dr_lines(dr, lines_json):
     """Attach DR lines from the hidden JSON: [{sales_order_item_id, delivered_quantity}]."""
     items = json.loads(lines_json) if lines_json else []
@@ -235,10 +238,13 @@ def _parse_dr_lines(dr, lines_json):
         soi = db.session.get(SalesOrderItem, int(soi_id))
         if soi is None or soi.sales_order_id != dr.sales_order_id:
             raise ValueError('A line does not belong to this sales order.')
-        dr.line_items.append(DeliveryReceiptItem(
+        line = DeliveryReceiptItem(
             line_number=kept, sales_order_item_id=int(soi_id),
             product_id=soi.product_id,
-            delivered_quantity=qty))
+            delivered_quantity=qty)
+        # PK-2 A: the packing line is worked out now, when the line is saved, and kept.
+        line.packing_line = line_packing(line)
+        dr.line_items.append(line)
     if kept == 0:
         raise ValueError('Add at least one delivered line.')
 
@@ -263,10 +269,13 @@ def _parse_direct_lines(dr, lines_json):
             raise ValueError('A line names a product that is not active.')
         uom_id = d.get('uom_id')
         kept += 1
-        dr.line_items.append(DeliveryReceiptItem(
+        line = DeliveryReceiptItem(
             line_number=kept, sales_order_item_id=None, product_id=product.id,
             own_unit_of_measure_id=int(uom_id) if uom_id else product.default_unit_of_measure_id,
-            delivered_quantity=qty))
+            delivered_quantity=qty)
+        # PK-2 A: the packing line is worked out now, when the line is saved, and kept.
+        line.packing_line = line_packing(line)
+        dr.line_items.append(line)
     if kept == 0:
         raise ValueError('Add at least one delivered line.')
 

@@ -18,13 +18,14 @@ from app.settings import AppSettings
 
 pytestmark = [pytest.mark.integration]
 
-#: The Products master form's fields, in the order the page shows them (inventory module off).
-MASTER = ['name', 'customer_code', 'description', 'job_order_name', 'default_unit_of_measure_id', 'default_account_id',
-          'allowed_unit_ids', 'category_id', 'default_unit_price', 'standard_cost', 'inventory_unit_id',
-          'inventory_qty_per_unit', 'is_active']
-#: With the inventory module on, three more before the status.
-MASTER_INVENTORY = MASTER[:-1] + ['track_inventory', 'costing_method', 'reorder_level', 'is_active']
-
+#: The Products master form's fields, in the order the page shows them (inventory module off). Compact four-column
+#: layout since 20 Dec 2026 (owner in the PK-1 rehearsal: "I want the page to be more compact"): read row by row.
+MASTER = ['name', 'customer_code', 'is_active', 'description', 'job_order_name', 'default_unit_of_measure_id',
+          'default_unit_price', 'category_id', 'default_account_id', 'standard_cost', 'inventory_unit_id',
+          'inventory_qty_per_unit', 'case_unit_id', 'case_content_qty', 'case_content_unit_id', 'pack_text',
+          'allowed_unit_ids']
+#: With the inventory module on, three more at the end.
+MASTER_INVENTORY = MASTER + ['track_inventory', 'costing_method', 'reorder_level']
 #: The eight forms that carry the box, and the modules each needs.
 FORMS = [
     ('/accounts-payable/create', ()),
